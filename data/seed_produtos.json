@@ -1,0 +1,233 @@
+{
+  "produtos": [
+    {
+      "id": "airfryer-mondial-4l",
+      "nome": "Fritadeira Air Fryer Mondial 4L AFN-40-BI",
+      "categoria": "Cozinha & Eletroportáteis",
+      "marca": "Mondial",
+      "destaque": "Mais buscada da semana",
+      "notas": "1500W, cesto antiaderente Duraflon, 4 litros — modelo campeão de conversão.",
+      "is_exemplo": true,
+      "historico": [
+        { "marketplace": "Mercado Livre", "preco": 329.90, "coletado_em": "2026-11-12T10:00:00+00:00" },
+        { "marketplace": "Magalu", "preco": 319.00, "coletado_em": "2026-11-22T14:30:00+00:00" },
+        { "marketplace": "Amazon", "preco": 299.90, "coletado_em": "2026-12-01T09:15:00+00:00" }
+      ],
+      "ofertas": [
+        {
+          "marketplace": "Mercado Livre",
+          "preco": 249.90,
+          "preco_anterior": 329.90,
+          "cupom": "CASA10",
+          "frete_info": "Frete grátis Full",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/ml/airfryer-mondial-4l",
+          "coletado_em": "2026-12-07T12:00:00+00:00"
+        },
+        {
+          "marketplace": "Magalu",
+          "preco": 279.00,
+          "preco_anterior": 319.00,
+          "cupom": null,
+          "frete_info": "Retira grátis na loja",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/magalu/airfryer-mondial-4l",
+          "coletado_em": "2026-12-07T12:00:00+00:00"
+        },
+        {
+          "marketplace": "Amazon",
+          "preco": 289.90,
+          "preco_anterior": 339.90,
+          "cupom": null,
+          "frete_info": "Entrega Prime",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/amazon/airfryer-mondial-4l",
+          "coletado_em": "2026-12-07T12:00:00+00:00"
+        },
+        {
+          "marketplace": "Shopee",
+          "preco": 295.00,
+          "preco_anterior": 349.00,
+          "cupom": "CASA15",
+          "frete_info": "Cupom de frete no app",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/shopee/airfryer-mondial-4l",
+          "coletado_em": "2026-12-07T12:00:00+00:00"
+        }
+      ]
+    },
+    {
+      "id": "aspirador-vertical-wap-silent",
+      "nome": "Aspirador de Pó Vertical WAP Silent Speed Max 1350W",
+      "categoria": "Limpeza & Casa",
+      "marca": "WAP",
+      "destaque": "Viral no TikTok",
+      "notas": "2 em 1 (vertical e portátil), filtro HEPA lavável, cabo de 5m.",
+      "is_exemplo": true,
+      "historico": [
+        { "marketplace": "Magalu", "preco": 229.90, "coletado_em": "2026-11-10T11:00:00+00:00" },
+        { "marketplace": "Mercado Livre", "preco": 209.90, "coletado_em": "2026-11-25T16:00:00+00:00" }
+      ],
+      "ofertas": [
+        {
+          "marketplace": "Amazon",
+          "preco": 169.90,
+          "preco_anterior": 229.90,
+          "cupom": null,
+          "frete_info": "Frete grátis Prime",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/amazon/aspirador-wap",
+          "coletado_em": "2026-12-07T12:05:00+00:00"
+        },
+        {
+          "marketplace": "Mercado Livre",
+          "preco": 184.90,
+          "preco_anterior": 219.90,
+          "cupom": null,
+          "frete_info": "Chega amanhã Full",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/ml/aspirador-wap",
+          "coletado_em": "2026-12-07T12:05:00+00:00"
+        },
+        {
+          "marketplace": "Magalu",
+          "preco": 199.00,
+          "preco_anterior": 229.90,
+          "cupom": null,
+          "frete_info": "Pix com desconto",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/magalu/aspirador-wap",
+          "coletado_em": "2026-12-07T12:05:00+00:00"
+        },
+        {
+          "marketplace": "Shopee",
+          "preco": 204.90,
+          "preco_anterior": 239.00,
+          "cupom": null,
+          "frete_info": "Loja Oficial WAP",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/shopee/aspirador-wap",
+          "coletado_em": "2026-12-07T12:05:00+00:00"
+        }
+      ]
+    },
+    {
+      "id": "cafeteira-oster-day-light",
+      "nome": "Cafeteira Elétrica Oster Day Light Programável Inox 30 Xícaras",
+      "categoria": "Cozinha & Eletroportáteis",
+      "marca": "Oster",
+      "destaque": "Menor preço em 30 dias",
+      "notas": "Jarra de vidro 1,2L, timer programável 24h e filtro reutilizável.",
+      "is_exemplo": true,
+      "historico": [
+        { "marketplace": "Amazon", "preco": 219.00, "coletado_em": "2026-11-14T08:00:00+00:00" },
+        { "marketplace": "Magalu", "preco": 199.90, "coletado_em": "2026-11-28T13:20:00+00:00" }
+      ],
+      "ofertas": [
+        {
+          "marketplace": "Magalu",
+          "preco": 159.90,
+          "preco_anterior": 219.00,
+          "cupom": "OSTER10",
+          "frete_info": "Retira hoje na loja",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/magalu/cafeteira-oster",
+          "coletado_em": "2026-12-07T12:10:00+00:00"
+        },
+        {
+          "marketplace": "Mercado Livre",
+          "preco": 174.90,
+          "preco_anterior": 219.00,
+          "cupom": null,
+          "frete_info": "Frete grátis Full",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/ml/cafeteira-oster",
+          "coletado_em": "2026-12-07T12:10:00+00:00"
+        },
+        {
+          "marketplace": "Amazon",
+          "preco": 189.00,
+          "preco_anterior": 225.00,
+          "cupom": null,
+          "frete_info": "Entrega Prime",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/amazon/cafeteira-oster",
+          "coletado_em": "2026-12-07T12:10:00+00:00"
+        }
+      ]
+    },
+    {
+      "id": "mini-processador-eletrico-250ml",
+      "nome": "Mini Processador Elétrico USB Portátil 250ml 3 Lâminas",
+      "categoria": "Achadinhos de Cozinha",
+      "marca": "Genérico / Importado",
+      "destaque": "Achadinho abaixo de R$ 40",
+      "notas": "Ticket baixo de alta conversão para alho, temperos e vinagrete.",
+      "is_exemplo": true,
+      "historico": [
+        { "marketplace": "Shopee", "preco": 39.90, "coletado_em": "2026-11-18T10:00:00+00:00" },
+        { "marketplace": "Mercado Livre", "preco": 49.90, "coletado_em": "2026-11-29T18:00:00+00:00" }
+      ],
+      "ofertas": [
+        {
+          "marketplace": "Shopee",
+          "preco": 27.90,
+          "preco_anterior": 45.90,
+          "cupom": "FRETEGRATIS",
+          "frete_info": "Envio nacional",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/shopee/mini-processador",
+          "coletado_em": "2026-12-07T12:15:00+00:00"
+        },
+        {
+          "marketplace": "Mercado Livre",
+          "preco": 39.90,
+          "preco_anterior": 54.90,
+          "cupom": null,
+          "frete_info": "Envio rápido Full",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/ml/mini-processador",
+          "coletado_em": "2026-12-07T12:15:00+00:00"
+        },
+        {
+          "marketplace": "Amazon",
+          "preco": 44.50,
+          "preco_anterior": 59.00,
+          "cupom": null,
+          "frete_info": "Entrega Prime",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/amazon/mini-processador",
+          "coletado_em": "2026-12-07T12:15:00+00:00"
+        }
+      ]
+    },
+    {
+      "id": "kit-potes-hermeticos-10un",
+      "nome": "Kit 10 Potes Herméticos Organizadores Cozinha Empilháveis",
+      "categoria": "Organização & Casa",
+      "marca": "Electrolux / Linha Casa",
+      "destaque": "Alta recompra",
+      "notas": "Livre de BPA, vedação em silicone para mantimentos e geladeira.",
+      "is_exemplo": true,
+      "historico": [
+        { "marketplace": "Shopee", "preco": 119.90, "coletado_em": "2026-11-15T15:00:00+00:00" },
+        { "marketplace": "Mercado Livre", "preco": 114.90, "coletado_em": "2026-11-27T11:30:00+00:00" }
+      ],
+      "ofertas": [
+        {
+          "marketplace": "Mercado Livre",
+          "preco": 89.90,
+          "preco_anterior": 129.90,
+          "cupom": null,
+          "frete_info": "Frete grátis Full",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/ml/kit-potes-10un",
+          "coletado_em": "2026-12-07T12:20:00+00:00"
+        },
+        {
+          "marketplace": "Shopee",
+          "preco": 94.90,
+          "preco_anterior": 119.90,
+          "cupom": "CASA5",
+          "frete_info": "Loja indicada",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/shopee/kit-potes-10un",
+          "coletado_em": "2026-12-07T12:20:00+00:00"
+        },
+        {
+          "marketplace": "Amazon",
+          "preco": 112.00,
+          "preco_anterior": 139.90,
+          "cupom": null,
+          "frete_info": "Entrega Prime",
+          "link_afiliado": "https://exemplo.zebuscadorcasa.local/amazon/kit-potes-10un",
+          "coletado_em": "2026-12-07T12:20:00+00:00"
+        }
+      ]
+    }
+  ]
+}

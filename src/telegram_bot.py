@@ -1,0 +1,738 @@
+"""Assistente privado no Telegram (@zebuscadorcasabot) para cupons, ofertas e publicação."""
+
+from __future__ import annotations
+
+import html
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+import requests
+
+from src.build_site import build_site_data
+from src.card_gen import generate_cards_for_product
+from src.config import BRAND_HANDLE, BRAND_NAME, DB_PATH, OUTPUT_DIR, SITE_DATA_DIR, load_env
+from src.content_gen import format_brl, generate_content_for_product
+from src.coupon_parser import parse_forwarded_coupons, parse_quick_offer_message
+from src.db import (
+    get_bot_state,
+    init_db,
+    listar_comparativos,
+    listar_cupons,
+    registrar_oferta,
+    set_bot_state,
+    upsert_cupom,
+    upsert_produto,
+)
+from src.link_extractor import extract_link_metadata, slugify
+from src.price_updater import refresh_monitored_prices
+from src.scoring import calcular_score_comparativo
+from src.shopee_api import is_shopee_api_configured, search_shopee_offers
+from src.telegram_publisher import publish_to_telegram
+
+FILTER_ALIASES = {
+    "ml": "Mercado Livre",
+    "mercadolivre": "Mercado Livre",
+    "shopee": "Shopee",
+    "magalu": "Magalu",
+    "amazon": "Amazon",
+}
+
+
+class TelegramBotClient:
+    """Wrapper leve da Bot API sem expor o token em logs ou exceções."""
+
+    def __init__(self, token: str) -> None:
+        if not token:
+            raise ValueError("TELEGRAM_BOT_TOKEN não configurado no arquivo .env.")
+        self._base = f"https://api.telegram.org/bot{token}"
+
+    def call(
+        self,
+        method: str,
+        data: dict[str, Any] | None = None,
+        files: dict[str, Any] | None = None,
+        timeout: int = 30,
+    ) -> dict[str, Any]:
+        try:
+            resp = requests.post(
+                f"{self._base}/{method}",
+                data=data,
+                files=files,
+                timeout=timeout,
+            )
+        except requests.RequestException as exc:
+            raise RuntimeError(f"Erro de conexão com Telegram ({method}).") from exc
+
+        try:
+            body = resp.json()
+        except ValueError as exc:
+            raise RuntimeError(
+                f"Resposta inválida da API do Telegram em {method} (HTTP {resp.status_code})."
+            ) from exc
+
+        if not body.get("ok"):
+            desc = body.get("description") or f"HTTP {resp.status_code}"
+            raise RuntimeError(f"Telegram recusou {method}: {desc}")
+        return body
+
+    def send_text(
+        self,
+        chat_id: int | str,
+        text: str,
+        parse_mode: str | None = "HTML",
+        reply_markup: dict[str, Any] | None = None,
+        disable_preview: bool = True,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "text": text,
+            "disable_web_page_preview": "true" if disable_preview else "false",
+        }
+        if parse_mode:
+            payload["parse_mode"] = parse_mode
+        if reply_markup:
+            payload["reply_markup"] = json.dumps(reply_markup)
+        return self.call("sendMessage", data=payload)
+
+    def send_photo(
+        self,
+        chat_id: int | str,
+        photo_path: Path,
+        caption: str,
+        reply_markup: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "caption": caption,
+            "parse_mode": "HTML",
+        }
+        if reply_markup:
+            payload["reply_markup"] = json.dumps(reply_markup)
+        with photo_path.open("rb") as fh:
+            return self.call("sendPhoto", data=payload, files={"photo": fh}, timeout=35)
+
+    def answer_callback(self, callback_id: str, text: str = "") -> None:
+        try:
+            self.call(
+                "answerCallbackQuery",
+                data={"callback_query_id": callback_id, "text": text[:180]},
+                timeout=10,
+            )
+        except RuntimeError:
+            pass
+
+    def clear_buttons(self, chat_id: int | str, message_id: int) -> None:
+        try:
+            self.call(
+                "editMessageReplyMarkup",
+                data={
+                    "chat_id": chat_id,
+                    "message_id": message_id,
+                    "reply_markup": json.dumps({"inline_keyboard": []}),
+                },
+                timeout=10,
+            )
+        except RuntimeError:
+            pass
+
+
+def _extract_forward_origin(msg: dict[str, Any]) -> str | None:
+    fwd_origin = msg.get("forward_origin") or {}
+    if isinstance(fwd_origin, dict):
+        chat = fwd_origin.get("chat") or fwd_origin.get("sender_chat") or {}
+        if isinstance(chat, dict) and chat.get("title"):
+            return str(chat["title"])
+        sender_user = fwd_origin.get("sender_user") or {}
+        if isinstance(sender_user, dict) and sender_user.get("first_name"):
+            return str(sender_user["first_name"])
+    fwd_chat = msg.get("forward_from_chat") or {}
+    if isinstance(fwd_chat, dict) and fwd_chat.get("title"):
+        return str(fwd_chat["title"])
+    return None
+
+
+def _format_coupons_digest(
+    cupons: list[dict[str, Any]], filtro_loja: str | None = None
+) -> str:
+    titulo = (
+        f"🎟 <b>Cupons ativos — {html.escape(filtro_loja)}</b>"
+        if filtro_loja
+        else "🎟 <b>Cupons ativos de hoje</b>"
+    )
+    lines = [titulo, ""]
+
+    for cupom in cupons[:12]:
+        mkt = html.escape(cupom["marketplace"])
+        cod = html.escape(cupom["codigo"])
+        desc = f" 👉 <b>{html.escape(cupom['desconto_texto'])}</b>" if cupom.get("desconto_texto") else ""
+        lines.append(f"🏷 <b>{mkt}</b> | <code>{cod}</code>{desc}")
+
+        regras: list[str] = []
+        if cupom.get("compra_minima"):
+            regras.append(f"Mín.: {html.escape(cupom['compra_minima'])}")
+        if cupom.get("desconto_maximo"):
+            regras.append(f"Máx.: {html.escape(cupom['desconto_maximo'])}")
+        if cupom.get("validade"):
+            regras.append(f"Até {html.escape(cupom['validade'])}")
+        if regras:
+            lines.append(" • ".join(regras))
+        if cupom.get("link"):
+            href = html.escape(cupom["link"], quote=True)
+            lines.append(f'🔗 <a href="{href}">Ativar cupom ({mkt})</a>')
+        lines.append("")
+
+    lines.append(
+        f"<i>{html.escape(BRAND_NAME)} ({html.escape(BRAND_HANDLE)}) • "
+        "Regras e estoque sujeitos à loja.</i>"
+    )
+    return "\n".join(lines)
+
+
+def _send_product_preview(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    produto_id: str,
+    db_path: Path,
+    output_dir: Path,
+) -> None:
+    comps = listar_comparativos(produto_id=produto_id, db_path=db_path)
+    if not comps:
+        client.send_text(admin_chat_id, f"Produto <code>{html.escape(produto_id)}</code> não encontrado.")
+        return
+    comp = comps[0]
+    score_info = calcular_score_comparativo(comp)
+    prod_dir = output_dir / produto_id
+    card_path = prod_dir / "card_telegram.png"
+    caption_path = prod_dir / "telegram.txt"
+
+    if not caption_path.exists():
+        generate_content_for_product(comp, output_dir=output_dir)
+    if not card_path.exists():
+        generate_cards_for_product(comp, output_dir=output_dir)
+
+    caption = caption_path.read_text(encoding="utf-8")
+    keyboard = {
+        "inline_keyboard": [
+            [
+                {
+                    "text": f"🚀 Publicar no {BRAND_HANDLE}",
+                    "callback_data": f"pub:{produto_id}",
+                },
+                {
+                    "text": "❌ Cancelar",
+                    "callback_data": f"cancel:{produto_id}",
+                },
+            ]
+        ]
+    }
+    client.send_text(
+        admin_chat_id,
+        (
+            f"📦 <b>Prévia pronta:</b> <code>{html.escape(produto_id)}</code>\n"
+            f"📊 <b>Score:</b> {score_info['score']}/100 [<b>{score_info['classificacao']}</b>]"
+        ),
+    )
+    client.send_photo(admin_chat_id, card_path, caption, reply_markup=keyboard)
+
+
+def _handle_quick_offer(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    text: str,
+    db_path: Path,
+    output_dir: Path,
+    site_data_dir: Path,
+) -> None:
+    parsed = parse_quick_offer_message(text)
+    ofertas_raw = parsed["ofertas"]
+    if not ofertas_raw:
+        client.send_text(admin_chat_id, "Não encontrei links válidos na mensagem.")
+        return
+
+    resolved: list[dict[str, Any]] = []
+    missing_prices: list[str] = []
+    best_name = parsed["nome"]
+    best_image: str | None = None
+
+    for item in ofertas_raw:
+        meta = extract_link_metadata(item["url"])
+        mkt = item["marketplace"] or meta.get("marketplace")
+        preco = item["preco"] if item["preco"] is not None else meta.get("preco")
+        if not best_name and meta.get("nome"):
+            best_name = meta["nome"]
+        if not best_image and meta.get("imagem_url"):
+            best_image = meta["imagem_url"]
+
+        if not mkt:
+            missing_prices.append(f"Loja não identificada para {item['url']}")
+        elif preco is None:
+            missing_prices.append(f"<b>{html.escape(mkt)}</b> sem preço automático")
+
+        resolved.append(
+            {
+                "marketplace": mkt,
+                "url": item["url"],
+                "preco": preco,
+                "cupom": item["cupom"],
+                "frete_info": item["frete_info"],
+            }
+        )
+
+    if missing_prices:
+        msg = (
+            "⚠️ <b>Faltou informar o preço de alguma loja:</b>\n"
+            + "\n".join(f"• {m}" for m in missing_prices)
+            + "\n\nEnvie no formato rápido:\n"
+            "<code>Categoria: Cozinha &amp; Eletroportáteis\n"
+            "ML: https://meli.la/...\n"
+            "Shopee: 265,10 | No Pix | https://s.shopee.com.br/...\n"
+            "Magalu: 238,01 | No Pix | https://magazineluiza.onelink.me/...</code>"
+        )
+        client.send_text(admin_chat_id, msg)
+        return
+
+    if not best_name:
+        client.send_text(
+            admin_chat_id,
+            "⚠️ Não consegui detectar o nome do produto. Inclua uma linha <code>Produto: Nome do Modelo</code>.",
+        )
+        return
+
+    produto_id = parsed["id"] or slugify(best_name)
+    init_db(db_path)
+    upsert_produto(
+        produto_id=produto_id,
+        nome=best_name,
+        categoria=parsed["categoria"],
+        marca=parsed["marca"],
+        destaque=parsed["destaque"],
+        imagem_url=best_image,
+        notas=parsed["notas"],
+        is_exemplo=False,
+        db_path=db_path,
+    )
+    for of in resolved:
+        registrar_oferta(
+            produto_id=produto_id,
+            marketplace=str(of["marketplace"]),
+            preco=float(of["preco"]),
+            link_afiliado=str(of["url"]),
+            cupom=of["cupom"],
+            frete_info=of["frete_info"],
+            db_path=db_path,
+        )
+
+    comps = listar_comparativos(produto_id=produto_id, db_path=db_path)
+    if comps:
+        generate_content_for_product(comps[0], output_dir=output_dir)
+        generate_cards_for_product(comps[0], output_dir=output_dir)
+    build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+    _send_product_preview(client, admin_chat_id, produto_id, db_path, output_dir)
+
+
+def _handle_admin_message(
+    client: TelegramBotClient,
+    msg: dict[str, Any],
+    db_path: Path,
+    output_dir: Path,
+    site_data_dir: Path,
+) -> None:
+    chat_id = int(msg["chat"]["id"])
+    user_id = int(msg["from"]["id"])
+    text = (msg.get("text") or msg.get("caption") or "").strip()
+    if not text:
+        return
+
+    low = text.lower()
+    if low.startswith("/start") or low.startswith("/ajuda"):
+        help_msg = (
+            "🤖 <b>Zé Buscador Casa — Painel Privado</b>\n\n"
+            "• <b>Encaminhe ou cole cupons</b> (Telegram ML/Shopee ou WhatsApp Magalu) para salvar automaticamente.\n"
+            "• <b>Cole links de produto</b> (1 por linha, com preço quando for Shopee/Magalu) para cadastrar, gerar card + site e receber prévia com 1 clique para publicar.\n\n"
+            "<b>Comandos:</b>\n"
+            "/cupons — lista cupons ativos\n"
+            "/postar_cupons [ml|shopee|magalu] — prévia para postar cupons no canal\n"
+            "/produtos — lista comparativos e Scores\n"
+            "/atualizar — atualiza preços ao vivo dos links ML\n"
+            "/shopee &lt;busca&gt; — busca ofertas na Shopee API com link pronto\n"
+            "/ciclo — roda atualização completa de preços + site\n"
+            "/publicar &lt;slug&gt; — envia prévia de um produto salvo\n"
+            "/meu_id — exibe seu ID numérico do Telegram"
+        )
+        client.send_text(chat_id, help_msg)
+        return
+
+    if low.startswith("/meu_id"):
+        client.send_text(chat_id, f"🆔 Seu ID numérico autorizado: <code>{user_id}</code>")
+        return
+
+    if low.startswith("/cupons"):
+        parts = text.split(maxsplit=1)
+        filtro = FILTER_ALIASES.get(parts[1].strip().lower(), parts[1].strip()) if len(parts) > 1 else None
+        cupons = listar_cupons(marketplace=filtro, apenas_ativos=True, db_path=db_path)
+        if not cupons:
+            client.send_text(chat_id, "Nenhum cupom ativo salvo ainda. Encaminhe uma mensagem de cupom para mim!")
+            return
+        lines = [f"🎟 <b>Cupons ativos ({len(cupons)}):</b>", ""]
+        for c in cupons[:15]:
+            desc = f" — {html.escape(c['desconto_texto'])}" if c.get("desconto_texto") else ""
+            val = f" (até {html.escape(c['validade'])})" if c.get("validade") else ""
+            lines.append(f"• <b>{html.escape(c['marketplace'])}</b>: <code>{html.escape(c['codigo'])}</code>{desc}{val}")
+        client.send_text(chat_id, "\n".join(lines))
+        return
+
+    if low.startswith("/postar_cupons"):
+        parts = text.split(maxsplit=1)
+        raw_arg = parts[1].strip().lower() if len(parts) > 1 else "todos"
+        filtro = FILTER_ALIASES.get(raw_arg, None if raw_arg == "todos" else parts[1].strip())
+        cupons = listar_cupons(marketplace=filtro, apenas_ativos=True, db_path=db_path)
+        if not cupons:
+            client.send_text(chat_id, "Nenhum cupom ativo encontrado para montar a postagem.")
+            return
+        digest = _format_coupons_digest(cupons, filtro_loja=filtro)
+        cb_key = filtro or "todos"
+        keyboard = {
+            "inline_keyboard": [
+                [
+                    {
+                        "text": f"🚀 Publicar cupons no {BRAND_HANDLE}",
+                        "callback_data": f"pub_coupons:{cb_key[:32]}",
+                    },
+                    {"text": "❌ Cancelar", "callback_data": "cancel:coupons"},
+                ]
+            ]
+        }
+        client.send_text(chat_id, digest, reply_markup=keyboard, disable_preview=True)
+        return
+
+    if low.startswith("/produtos"):
+        comps = [c for c in listar_comparativos(db_path=db_path) if not c["is_exemplo"]]
+        if not comps:
+            client.send_text(chat_id, "Nenhum produto real cadastrado ainda.")
+            return
+        lines = [f"📦 <b>Produtos monitorados ({len(comps)}):</b>", ""]
+        for comp in comps:
+            sc = calcular_score_comparativo(comp)
+            melhor = comp.get("melhor_oferta")
+            best_txt = (
+                f"{format_brl(melhor['preco'])} ({html.escape(melhor['marketplace'])})"
+                if melhor
+                else "sem ofertas"
+            )
+            lines.append(
+                f"• <code>{html.escape(comp['id'])}</code> — {best_txt} | Score <b>{sc['score']}/100</b>"
+            )
+        client.send_text(chat_id, "\n".join(lines))
+        return
+
+    if low.startswith("/atualizar"):
+        client.send_text(chat_id, "⏳ Verificando preços ao vivo dos links monitorados...")
+        res = refresh_monitored_prices(
+            force_record=False,
+            db_path=db_path,
+            output_dir=output_dir,
+            site_data_dir=site_data_dir,
+        )
+        lines = [
+            "🔄 <b>Atualização concluída</b>",
+            f"• Links verificados: {res['verificados']}",
+            f"• Registros salvos/atualizados: {len(res['atualizados'])}",
+            f"• Quedas detectadas: {len(res['alertas_queda'])}",
+        ]
+        for q in res["alertas_queda"]:
+            lines.append(
+                f"📉 <b>{html.escape(q['nome'])}</b> ({html.escape(q['marketplace'])}): "
+                f"{format_brl(q['preco_anterior'])} → <b>{format_brl(q['preco_novo'])}</b>"
+            )
+        if res["erros"]:
+            lines.append(f"⚠️ Erros: {len(res['erros'])}")
+        client.send_text(chat_id, "\n".join(lines))
+        return
+
+    if low.startswith("/publicar"):
+        parts = text.split(maxsplit=1)
+        if len(parts) < 2:
+            client.send_text(chat_id, "Use: <code>/publicar slug-do-produto</code>")
+            return
+        _send_product_preview(client, chat_id, parts[1].strip(), db_path, output_dir)
+        return
+
+    if low.startswith("/shopee"):
+        parts = text.split(maxsplit=1)
+        if len(parts) < 2 or not parts[1].strip():
+            client.send_text(chat_id, "Use: <code>/shopee air fryer mondial 4l</code>")
+            return
+        if not is_shopee_api_configured():
+            client.send_text(
+                chat_id,
+                (
+                    "⏳ <b>Shopee Open API ainda não configurada</b>\n\n"
+                    "Assim que o suporte da Shopee liberar seu <b>App ID</b> e <b>App Secret</b>, "
+                    "cole em <code>.env</code> (<code>SHOPEE_APP_ID</code> e <code>SHOPEE_APP_SECRET</code>) "
+                    "que este comando já passa a buscar preço, comissão e link curto automático!"
+                ),
+            )
+            return
+        query = parts[1].strip()
+        try:
+            items = search_shopee_offers(query, limit=5)
+        except Exception as exc:
+            client.send_text(chat_id, f"❌ Erro na Shopee API: {html.escape(str(exc))}")
+            return
+        if not items:
+            client.send_text(chat_id, f"Nenhuma oferta encontrada na Shopee para <b>{html.escape(query)}</b>.")
+            return
+        lines = [f"🛍 <b>Shopee API — {html.escape(query)}</b>", ""]
+        for it in items:
+            link = html.escape(it.get("offer_link") or it.get("product_link") or "", quote=True)
+            lines.append(f"• <b>{html.escape(it['nome'])}</b>")
+            lines.append(
+                f"  {format_brl(it['preco_min'])} | Comissão: {it['comissao_pct']:.1f}% | Vendas: {it['vendas']}"
+            )
+            if link:
+                lines.append(f'  🔗 <a href="{link}">Link de afiliado pronto</a>')
+            lines.append("")
+        client.send_text(chat_id, "\n".join(lines), disable_preview=True)
+        return
+
+    if low.startswith("/ciclo"):
+        from src.pipeline import run_automation_cycle
+
+        client.send_text(chat_id, "⏳ Executando ciclo completo (preços + site)...")
+        res = run_automation_cycle(
+            force_record=False,
+            notify_drops=False,
+            git_push=False,
+            db_path=db_path,
+            output_dir=output_dir,
+            site_data_dir=site_data_dir,
+        )
+        ref = res["refresh"]
+        client.send_text(
+            chat_id,
+            (
+                "✅ <b>Ciclo concluído</b>\n"
+                f"• Links verificados: {ref['verificados']}\n"
+                f"• Atualizados/registrados: {len(ref['atualizados'])}\n"
+                f"• Quedas: {len(ref['alertas_queda'])}\n"
+                f"• Comparativos no site: {res['site_total']}"
+            ),
+        )
+        return
+
+    # Mensagem livre ou encaminhada: distingue cupom vs. cadastro rápido por links
+    origem = _extract_forward_origin(msg)
+    quick = parse_quick_offer_message(text)
+    distinct_stores = {o["marketplace"] for o in quick["ofertas"] if o["marketplace"]}
+    looks_like_product_intake = bool(quick["nome"] or len(distinct_stores) >= 2 or "categoria:" in low)
+
+    coupons = parse_forwarded_coupons(text, origem=origem)
+    if coupons and not looks_like_product_intake:
+        for cp in coupons:
+            upsert_cupom(
+                marketplace=cp["marketplace"],
+                codigo=cp["codigo"],
+                desconto_texto=cp.get("desconto_texto"),
+                compra_minima=cp.get("compra_minima"),
+                desconto_maximo=cp.get("desconto_maximo"),
+                validade=cp.get("validade"),
+                link=cp.get("link"),
+                origem=cp.get("origem"),
+                db_path=db_path,
+            )
+        build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+        lines = [f"✅ <b>{len(coupons)} cupom(ns) salvo(s)!</b>", ""]
+        for cp in coupons:
+            desc = f" ({html.escape(cp['desconto_texto'])})" if cp.get("desconto_texto") else ""
+            lines.append(
+                f"• <b>{html.escape(cp['marketplace'])}</b>: <code>{html.escape(cp['codigo'])}</code>{desc}"
+            )
+        lines.append("\nEnvie /postar_cupons quando quiser prévia para postar no canal.")
+        client.send_text(chat_id, "\n".join(lines))
+        return
+
+    if quick["ofertas"]:
+        _handle_quick_offer(client, chat_id, text, db_path, output_dir, site_data_dir)
+        return
+
+    client.send_text(
+        chat_id,
+        "Não identifiquei cupons nem links de produto nessa mensagem. Envie /ajuda para ver os formatos.",
+    )
+
+
+def _handle_callback(
+    client: TelegramBotClient,
+    cb: dict[str, Any],
+    db_path: Path,
+    output_dir: Path,
+) -> None:
+    cb_id = str(cb["id"])
+    data = str(cb.get("data") or "")
+    msg = cb.get("message") or {}
+    chat_id = int(msg["chat"]["id"])
+    message_id = int(msg["message_id"])
+
+    if data.startswith("cancel:"):
+        client.clear_buttons(chat_id, message_id)
+        client.answer_callback(cb_id, "Cancelado.")
+        client.send_text(chat_id, "❌ Ação cancelada.")
+        return
+
+    if data.startswith("pub:"):
+        produto_id = data.split(":", 1)[1]
+        try:
+            res = publish_to_telegram(
+                produto_id=produto_id,
+                send=True,
+                allow_example=False,
+                db_path=db_path,
+                output_dir=output_dir,
+            )
+            client.clear_buttons(chat_id, message_id)
+            client.answer_callback(cb_id, "Publicado no canal!")
+            client.send_text(
+                chat_id,
+                f"🚀 Publicado no <b>{html.escape(res['chat_id'])}</b>! (message_id={res['message_id']})",
+            )
+        except Exception as exc:
+            client.answer_callback(cb_id, "Erro ao publicar")
+            client.send_text(chat_id, f"❌ Falha ao publicar: {html.escape(str(exc))}")
+        return
+
+    if data.startswith("pub_coupons:"):
+        raw_filter = data.split(":", 1)[1]
+        filtro = None if raw_filter == "todos" else raw_filter
+        cupons = listar_cupons(marketplace=filtro, apenas_ativos=True, db_path=db_path)
+        if not cupons:
+            client.answer_callback(cb_id, "Sem cupons ativos.")
+            return
+        env = load_env()
+        target_channel = env.get("TELEGRAM_CHAT_ID") or BRAND_HANDLE
+        digest = _format_coupons_digest(cupons, filtro_loja=filtro)
+        try:
+            res = client.send_text(
+                target_channel,
+                digest,
+                parse_mode="HTML",
+                disable_preview=True,
+            )
+            msg_id = (res.get("result") or {}).get("message_id", "")
+            client.clear_buttons(chat_id, message_id)
+            client.answer_callback(cb_id, "Cupons publicados!")
+            client.send_text(
+                chat_id,
+                f"🚀 Cupons publicados em <b>{html.escape(target_channel)}</b>! (message_id={msg_id})",
+            )
+        except Exception as exc:
+            client.answer_callback(cb_id, "Erro ao publicar cupons")
+            client.send_text(chat_id, f"❌ Falha ao publicar cupons: {html.escape(str(exc))}")
+
+
+def process_update(
+    client: TelegramBotClient,
+    update: dict[str, Any],
+    admin_user_id: str,
+    db_path: Path = DB_PATH,
+    output_dir: Path = OUTPUT_DIR,
+    site_data_dir: Path = SITE_DATA_DIR,
+) -> None:
+    """Processa uma atualização do Telegram garantindo autorização estrita."""
+    if "callback_query" in update:
+        cb = update["callback_query"]
+        from_id = str((cb.get("from") or {}).get("id") or "")
+        msg = cb.get("message") or {}
+        chat_type = (msg.get("chat") or {}).get("type")
+        if not admin_user_id or from_id != admin_user_id or chat_type != "private":
+            return
+        _handle_callback(client, cb, db_path, output_dir)
+        return
+
+    msg = update.get("message")
+    if not msg:
+        return
+    chat = msg.get("chat") or {}
+    if chat.get("type") != "private":
+        return
+
+    from_user = msg.get("from") or {}
+    from_id = str(from_user.get("id") or "")
+    chat_id = int(chat["id"])
+
+    if not admin_user_id:
+        client.send_text(
+            chat_id,
+            (
+                "🔐 <b>Configuração inicial de segurança</b>\n\n"
+                f"Seu ID numérico no Telegram é: <code>{html.escape(from_id)}</code>\n\n"
+                "Adicione no arquivo <code>.env</code>:\n"
+                f"<code>TELEGRAM_ADMIN_USER_ID={html.escape(from_id)}</code>\n\n"
+                "Depois reinicie o bot para liberar o painel privado."
+            ),
+        )
+        return
+
+    if from_id != admin_user_id:
+        return
+
+    _handle_admin_message(client, msg, db_path, output_dir, site_data_dir)
+
+
+def run_bot(
+    once: bool = False,
+    poll_timeout: int = 25,
+    db_path: Path = DB_PATH,
+    output_dir: Path = OUTPUT_DIR,
+    site_data_dir: Path = SITE_DATA_DIR,
+) -> int:
+    """Executa o polling do assistente privado no Telegram."""
+    init_db(db_path)
+    env = load_env()
+    token = env.get("TELEGRAM_BOT_TOKEN") or ""
+    admin_user_id = (env.get("TELEGRAM_ADMIN_USER_ID") or "").strip()
+
+    client = TelegramBotClient(token)
+    last_raw = get_bot_state("last_update_id", default=None, db_path=db_path)
+    offset: int | None = int(last_raw) + 1 if last_raw is not None else None
+
+    if not admin_user_id:
+        print(
+            "[AVISO] TELEGRAM_ADMIN_USER_ID vazio no .env. "
+            "Envie /meu_id para o bot no privado para descobrir seu ID e travar o acesso."
+        )
+    else:
+        print(f"Bot privado ativo para admin ID {admin_user_id}. Ctrl+C para encerrar.")
+
+    while True:
+        try:
+            params: dict[str, Any] = {"timeout": 1 if once else poll_timeout}
+            if offset is not None:
+                params["offset"] = offset
+            resp = client.call("getUpdates", data=params, timeout=(10 if once else poll_timeout + 10))
+            updates = resp.get("result") or []
+            for upd in updates:
+                uid = int(upd["update_id"])
+                process_update(
+                    client,
+                    upd,
+                    admin_user_id=admin_user_id,
+                    db_path=db_path,
+                    output_dir=output_dir,
+                    site_data_dir=site_data_dir,
+                )
+                offset = uid + 1
+                set_bot_state("last_update_id", str(uid), db_path=db_path)
+
+            if once:
+                print(f"Polling único concluído ({len(updates)} atualização(ões) processada(s)).")
+                return 0
+        except KeyboardInterrupt:
+            print("\nBot encerrado pelo usuário.")
+            return 0
+        except RuntimeError as exc:
+            print(f"[ERRO] {exc}")
+            if once:
+                return 1
+            time.sleep(5)

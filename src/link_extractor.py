@@ -1,0 +1,229 @@
+"""Extrator de metadados públicos (nome, preço, imagem e SKU) a partir de links de afiliado."""
+
+from __future__ import annotations
+
+import html
+import re
+import unicodedata
+from typing import Any
+from urllib.parse import unquote, urlparse
+
+import requests
+
+DESKTOP_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36"
+)
+
+
+def parse_brl_price(text: str | None) -> float | None:
+    """Converte uma string com valor monetário (ex.: 'R$ 1.252,10' ou '252.10') em float."""
+    if not text:
+        return None
+    cleaned = str(text).strip()
+    m_brl = re.search(r"(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})", cleaned)
+    if m_brl:
+        normalized = m_brl.group(1).replace(".", "").replace(",", ".")
+        try:
+            return round(float(normalized), 2)
+        except ValueError:
+            return None
+
+    m_dot = re.search(r"(\d+(?:\.\d{1,2})?)", cleaned)
+    if m_dot:
+        try:
+            return round(float(m_dot.group(1)), 2)
+        except ValueError:
+            return None
+    return None
+
+
+def slugify(text: str, max_len: int = 48) -> str:
+    """Gera slug URL-safe a partir do título do produto."""
+    norm = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", norm.lower()).strip("-")
+    if len(slug) <= max_len:
+        return slug or "produto"
+    trimmed = slug[:max_len]
+    if "-" in trimmed:
+        trimmed = trimmed.rsplit("-", 1)[0]
+    return trimmed.strip("-") or slug[:max_len].strip("-") or "produto"
+
+
+def detect_marketplace(url: str) -> str | None:
+    """Identifica o marketplace pelo domínio ou URL."""
+    lower = url.lower()
+    host = urlparse(lower).netloc
+    target = host or lower
+    if "meli.la" in target or "mercadolivre.com" in target or "mercadolibre.com" in target:
+        return "Mercado Livre"
+    if "shopee.com" in target or "shope.ee" in target:
+        return "Shopee"
+    if "magazineluiza" in target or "magazinevoce" in target or "magalu" in target:
+        return "Magalu"
+    if "amzn.to" in target or "amazon.com" in target:
+        return "Amazon"
+    return None
+
+
+def _extract_meta_tags(raw_html: str) -> dict[str, str]:
+    """Extrai propriedades OpenGraph e meta descriptions independentemente da ordem dos atributos."""
+    metas: dict[str, str] = {}
+    for tag_match in re.finditer(r"<meta\b[^>]*>", raw_html, re.IGNORECASE):
+        tag = tag_match.group(0)
+        key_m = re.search(r'\b(?:property|name)\s*=\s*["\']([^"\']+)["\']', tag, re.IGNORECASE)
+        val_m = re.search(r'\bcontent\s*=\s*["\']([^"\']*)["\']', tag, re.IGNORECASE)
+        if key_m and val_m:
+            key = key_m.group(1).strip().lower()
+            if key not in metas:
+                metas[key] = html.unescape(val_m.group(1)).strip()
+    return metas
+
+
+def _clean_slug_title(raw_slug: str) -> str:
+    """Limpa slug de URL da Shopee ou Magalu para um título legível."""
+    decoded = unquote(raw_slug)
+    words = [w for w in re.split(r"[-_]+", decoded) if w]
+    return " ".join(words).strip()
+
+
+def extract_link_metadata(url: str, timeout: int = 15) -> dict[str, Any]:
+    """Resolve redirecionamentos e extrai metadados disponíveis de um link de afiliado."""
+    result: dict[str, Any] = {
+        "url": url,
+        "final_url": url,
+        "status_code": None,
+        "marketplace": detect_marketplace(url),
+        "nome": None,
+        "preco": None,
+        "imagem_url": None,
+        "sku_ou_id": None,
+        "is_affiliate": False,
+        "precisa_preco": True,
+        "erro": None,
+    }
+
+    try:
+        resp = requests.get(
+            url,
+            headers={
+                "User-Agent": DESKTOP_USER_AGENT,
+                "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8",
+            },
+            timeout=timeout,
+            allow_redirects=True,
+        )
+    except requests.RequestException as exc:
+        result["erro"] = f"Falha ao acessar URL: {exc}"
+        return result
+
+    final_url = resp.url
+    result["final_url"] = final_url
+    result["status_code"] = resp.status_code
+
+    marketplace = detect_marketplace(final_url) or detect_marketplace(url)
+    result["marketplace"] = marketplace
+
+    metas = _extract_meta_tags(resp.text or "")
+    og_title = metas.get("og:title") or ""
+    og_image = metas.get("og:image") or None
+    if og_image:
+        result["imagem_url"] = og_image
+
+    nome: str | None = None
+    preco: float | None = None
+    sku_ou_id: str | None = None
+    is_affiliate = False
+
+    if marketplace == "Mercado Livre":
+        is_affiliate = (
+            "meli.la" in url.lower()
+            or "matt_tool=" in final_url.lower()
+            or "matt_word=" in final_url.lower()
+        )
+        m_ml = re.match(
+            r"^(.*?)\s*-\s*R\$\s*([\d\.]+,\d{2})\s*$",
+            og_title,
+        )
+        if m_ml:
+            nome = m_ml.group(1).strip()
+            preco = parse_brl_price(m_ml.group(2))
+        elif og_title:
+            nome = re.sub(r"\s*\|\s*Mercado\s*Livre.*$", "", og_title, flags=re.IGNORECASE).strip()
+
+        m_mlb = re.search(r"(MLB-?\d+)", final_url, re.IGNORECASE)
+        if m_mlb:
+            sku_ou_id = m_mlb.group(1).upper().replace("-", "")
+
+    elif marketplace == "Shopee":
+        is_affiliate = (
+            "s.shopee" in url.lower()
+            or "shope.ee" in url.lower()
+            or "utm_medium=affiliates" in final_url.lower()
+            or "mmp_pid=" in final_url.lower()
+        )
+        path = urlparse(final_url).path
+        m_shopee = re.search(r"/([^/]+)-i\.(\d+)\.(\d+)", path)
+        if m_shopee:
+            nome = _clean_slug_title(m_shopee.group(1))
+            item_id = m_shopee.group(3)
+            sku_ou_id = f"shop:{m_shopee.group(2)}/item:{item_id}"
+            try:
+                from src.shopee_api import get_shopee_product_by_id, is_shopee_api_configured
+
+                if is_shopee_api_configured():
+                    api_item = get_shopee_product_by_id(item_id)
+                    if api_item:
+                        if api_item.get("preco_min") and api_item["preco_min"] > 0:
+                            preco = float(api_item["preco_min"])
+                        if api_item.get("nome"):
+                            nome = api_item["nome"]
+                        if not result["imagem_url"] and api_item.get("imagem_url"):
+                            result["imagem_url"] = api_item["imagem_url"]
+            except Exception:
+                pass
+        elif og_title:
+            nome = re.sub(r"\s*\|\s*Shopee.*$", "", og_title, flags=re.IGNORECASE).strip()
+
+    elif marketplace == "Magalu":
+        is_affiliate = (
+            "onelink.me" in url.lower()
+            or "promoter_id=" in final_url.lower()
+            or "magazinevoce.com.br" in final_url.lower()
+        )
+        candidate_urls = [final_url] + [
+            h.headers.get("Location", "") for h in resp.history if h.headers.get("Location")
+        ]
+        for cand in candidate_urls:
+            path = urlparse(cand).path
+            m_mag = re.search(r"/([^/]+)/p/([^/]+)/", path)
+            if m_mag:
+                nome = _clean_slug_title(m_mag.group(1)).title()
+                sku_ou_id = m_mag.group(2)
+                break
+        if not nome and og_title and "não é possível acessar" not in og_title.lower():
+            nome = re.sub(r"\s*[-|]\s*Magazine\s*Luiza.*$", "", og_title, flags=re.IGNORECASE).strip()
+
+    elif marketplace == "Amazon":
+        is_affiliate = "amzn.to" in url.lower() or "tag=" in final_url.lower()
+        m_asin = re.search(r"/(?:dp|gp/product)/([A-Z0-9]{10})", final_url, re.IGNORECASE)
+        if m_asin:
+            sku_ou_id = m_asin.group(1).upper()
+        if og_title:
+            nome = re.sub(r"\s*:\s*Amazon\.com\.br.*$", "", og_title, flags=re.IGNORECASE).strip()
+
+    else:
+        nome = og_title or None
+
+    if preco is None and og_title:
+        m_generic = re.search(r"R\$\s*([\d\.]+,\d{2})", og_title)
+        if m_generic:
+            preco = parse_brl_price(m_generic.group(1))
+
+    result["nome"] = nome or None
+    result["preco"] = preco
+    result["sku_ou_id"] = sku_ou_id
+    result["is_affiliate"] = is_affiliate
+    result["precisa_preco"] = preco is None
+    return result

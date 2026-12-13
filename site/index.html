@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Zé Buscador Casa | Comparador de Casa, Cozinha e Eletroportáteis</title>
+  <meta
+    name="description"
+    content="Compare preços reais de Casa, Cozinha e Eletroportáteis entre Mercado Livre, Shopee, Magalu e Amazon com histórico monitorado."
+  >
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand-block">
+        <img class="brand-logo" src="assets/logo.png" alt="Logo Zé Buscador Casa" width="64" height="64">
+        <div>
+          <p class="brand-kicker">@zebuscadorcasa • Casa, Cozinha &amp; Eletroportáteis</p>
+          <h1>Zé Buscador Casa</h1>
+          <p class="brand-subtitle">
+            Comparamos o mesmo produto entre Mercado Livre, Shopee, Magalu e Amazon para você pagar o menor preço real.
+          </p>
+        </div>
+      </div>
+      <nav class="header-nav" aria-label="Canais oficiais">
+        <ul>
+          <li>
+            <a class="nav-cta" href="https://t.me/zebuscadorcasa" target="_blank" rel="noopener noreferrer">
+              Entrar no Telegram
+            </a>
+          </li>
+          <li>
+            <a class="nav-link" href="https://www.instagram.com/zebuscadorcasa" target="_blank" rel="noopener noreferrer">
+              Instagram
+            </a>
+          </li>
+          <li>
+            <a class="nav-link" href="https://www.tiktok.com/@zebuscadorcasa" target="_blank" rel="noopener noreferrer">
+              TikTok
+            </a>
+          </li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <aside id="example-banner" class="example-banner" hidden>
+      <strong>Dados de exemplo ativos:</strong> os produtos abaixo são modelos iniciais de demonstração. Atualize com preços e links reais via CLI (<code>add-product</code> / <code>add-offer</code>) e rode <code>build-site</code> antes de publicar.
+    </aside>
+
+    <section class="controls-panel" aria-label="Busca e filtros de comparativos">
+      <search>
+        <form id="filter-form" class="search-form">
+          <div class="field-group field-search">
+            <label for="search-input">Buscar produto ou marca</label>
+            <input
+              type="search"
+              id="search-input"
+              name="q"
+              placeholder="Ex.: Airfryer, WAP, Oster, Potes..."
+              autocomplete="off"
+            >
+          </div>
+          <div class="field-group field-sort">
+            <label for="sort-select">Ordenar por</label>
+            <select id="sort-select" name="sort">
+              <option value="economia">Maior economia (R$)</option>
+              <option value="menor-preco">Menor preço</option>
+              <option value="recente">Atualizado recentemente</option>
+            </select>
+          </div>
+        </form>
+      </search>
+
+      <div id="category-filters" class="category-chips" role="group" aria-label="Filtrar por categoria"></div>
+
+      <p id="results-status" class="results-status" aria-live="polite">
+        Carregando comparativos...
+      </p>
+    </section>
+
+    <section aria-labelledby="offers-heading">
+      <h2 id="offers-heading" class="section-title">Comparativos do dia</h2>
+      <div id="offers-grid" class="offers-grid"></div>
+    </section>
+
+    <section id="coupons-section" class="coupons-section" aria-labelledby="coupons-heading" hidden>
+      <div class="section-header">
+        <h2 id="coupons-heading" class="section-title">Cupons ativos do dia</h2>
+        <p id="coupons-status" class="section-subtitle"></p>
+      </div>
+      <div id="coupons-grid" class="coupons-grid"></div>
+    </section>
+
+    <section class="faq-section" aria-labelledby="faq-heading">
+      <h2 id="faq-heading" class="section-title">Transparência e como funciona</h2>
+      <details name="faq">
+        <summary>Como os preços são comparados aqui?</summary>
+        <p>
+          Pesquisamos o mesmo modelo exato nos principais marketplaces (Mercado Livre, Shopee, Magalu e Amazon) e registramos cada preço no nosso histórico para identificar quedas reais e evitar promoções falsas.
+        </p>
+      </details>
+      <details name="faq">
+        <summary>Vocês usam links de afiliado? Isso altera o preço?</summary>
+        <p>
+          Sim, os botões das lojas levam a links de afiliado do <strong>Zé Buscador Casa</strong>. O preço para você é exatamente o mesmo da loja oficial — recebemos apenas uma pequena comissão do marketplace sem custo extra para o comprador.
+        </p>
+      </details>
+      <details name="faq">
+        <summary>Por que um valor pode estar diferente ao abrir a loja?</summary>
+        <p>
+          Preços, cupons e disponibilidade de frete mudam dinamicamente ao longo do dia pelas próprias lojas. Sempre confira o valor final e as regras do cupom no carrinho antes de concluir a compra.
+        </p>
+      </details>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>
+        <strong>Zé Buscador Casa</strong> (<code>@zebuscadorcasa</code>) • Contato:
+        <a href="mailto:zebuscador@gmail.com">zebuscador@gmail.com</a>
+      </p>
+      <p id="generated-at" class="footer-meta">
+        Divulgação por meio de links de afiliado. Preços sujeitos a alteração pelas lojas.
+      </p>
+    </div>
+  </footer>
+
+  <script src="data/ofertas.js"></script>
+  <script src="app.js" defer></script>
+</body>
+</html>
