@@ -1,18 +1,32 @@
 # Zé Buscador Casa (`@zebuscadorcasa`)
 
-Operação enxuta e de custo inicial **R$ 0** para garimpar ofertas reais, comparar preços entre marketplaces (**Mercado Livre, Shopee, Magalu e Amazon**), manter histórico de preços em SQLite, gerar cards visuais/roteiros e publicar no **Telegram** e no **site comparador estático**.
+Operação enxuta e de custo **R$ 0** para garimpar ofertas reais e cupons, comparar preços entre marketplaces (**Mercado Livre, Shopee, Magalu e Amazon**), manter histórico de preços em SQLite, pontuar oportunidades (Score 0–100), gerar cards visuais/roteiros e publicar no **Telegram** (`@zebuscadorcasa`) e no **site comparador no ar**.
 
-> Consulte [brand/GUIA_MARCA.md](brand/GUIA_MARCA.md) para bios prontas, paleta de cores, checklist dos programas de afiliados e configuração do `@BotFather`.
+- **Site comparador público:** https://zebuscador.github.io/zebuscadorcasa/
+- **Repositório GitHub:** https://github.com/zebuscador/zebuscadorcasa
+- **Canal Telegram:** https://t.me/zebuscadorcasa
+- **Guia completo da marca e decisões atuais:** [brand/GUIA_MARCA.md](brand/GUIA_MARCA.md)
 
 ---
 
 ## Estrutura do Projeto
 
-- `src/` — scripts Python da automação (`config.py`, `db.py`, `content_gen.py`, `card_gen.py`, `build_site.py`, `telegram_publisher.py`, `cli.py`)
-- `data/` — `seed_produtos.json` (5 modelos de exemplo) e `ofertas.db` (banco SQLite local)
-- `output/` — cards PNG (`card_feed.png`, `card_story.png`) e textos prontos por produto
-- `site/` — vitrine comparadora estática (HTML/CSS/JS) para publicar grátis no GitHub Pages ou Cloudflare Pages
-- `brand/` — guia de marca, bios e onboarding
+- `src/` — módulos Python da operação e automação:
+  - `config.py`, `db.py` — configuração, leitura de `.env` e banco SQLite (`produtos`, `ofertas`, `historico_precos`, `cupons`, `publicacoes`, `bot_state`)
+  - `link_extractor.py` — resolve links curtos (`meli.la`, `s.shopee.com.br`, `onelink.me`) e extrai nome, preço (quando exposto), imagem e SKU
+  - `scoring.py` — motor de Score 0–100 (Spread 45 + Cobertura 20 + Histórico multi-dia 25 + Atratividade 10)
+  - `browser_researcher.py` — pesquisa assistida via Chrome/Edge local (`Playwright`) com respeito a bloqueios anti-bot
+  - `coupon_parser.py` — parser de cupons encaminhados (Telegram ML/Shopee e WhatsApp Magalu) e mensagens rápidas de ofertas
+  - `price_updater.py` — atualização diária de preços monitoráveis e gravação automática de histórico
+  - `shopee_api.py` — cliente oficial plug-and-play da Shopee Affiliate Open API (GraphQL Brasil)
+  - `card_gen.py`, `content_gen.py` — gera `card_telegram.png` (16:9 com foto do produto), `card_feed.png` (4:5), `card_story.png` (9:16), mensagens e roteiro de vídeo
+  - `telegram_publisher.py`, `telegram_bot.py` — publicador no canal com botões inline e assistente privado (`@zebuscadorcasabot`) travado por `TELEGRAM_ADMIN_USER_ID`
+  - `build_site.py`, `pipeline.py`, `cli.py` — exportação do site, ciclo diário completo (`run-cycle`) e CLI unificada
+- `site/` — comparador estático (comparativos + seção **Cupons ativos do dia**) publicado automaticamente via `.github/workflows/pages.yml`
+- `scripts/` — utilitários PowerShell (`iniciar_bot.ps1`, `instalar_agendamento.ps1`)
+- `data/` — `seed_produtos.json` e arquivos locais ignorados no Git (`ofertas.db`, `pesquisas/`)
+- `output/` — cards PNG e textos gerados por produto (ignorado no Git)
+- `brand/` — guia de marca, identidade visual e histórico de decisões
 
 ---
 
@@ -23,65 +37,70 @@ Operação enxuta e de custo inicial **R$ 0** para garimpar ofertas reais, compa
 python -m venv .venv
 .venv\Scripts\pip.exe install -r requirements.txt
 
-# 2. Copiar o arquivo de exemplo para configurar seu bot do Telegram (opcional)
+# 2. Copiar o arquivo de exemplo e preencher seus tokens/IDs no .env
 Copy-Item .env.example .env
 
-# 3. Inicializar o banco SQLite e carregar os 5 produtos de exemplo
+# 3. Inicializar o banco SQLite
 .venv\Scripts\python.exe -m src.cli init
-.venv\Scripts\python.exe -m src.cli seed
 ```
 
 ---
 
 ## Fluxo Diário de Operação
 
+### 1. Pelo Assistente Privado no Telegram (`@zebuscadorcasabot`)
+Ligue o bot no terminal da pasta do projeto (recomendado no Windows sem alterar `ExecutionPolicy`):
+
 ```powershell
-# Listar comparativos salvos no banco
-.venv\Scripts\python.exe -m src.cli list
-
-# Cadastrar ou atualizar um produto real (marca automaticamente is_exemplo = 0)
-.venv\Scripts\python.exe -m src.cli add-product `
-  --id "airfryer-mondial-4l" `
-  --nome "Fritadeira Air Fryer Mondial 4L AFN-40-BI" `
-  --categoria "Cozinha & Eletroportáteis" `
-  --marca "Mondial" `
-  --destaque "Mais vendida" `
-  --notas "Cesto antiaderente 4L 1500W"
-
-# Registrar preço real e link oficial de afiliado para cada marketplace
-.venv\Scripts\python.exe -m src.cli add-offer `
-  --produto "airfryer-mondial-4l" `
-  --marketplace "Mercado Livre" `
-  --preco 249.90 `
-  --preco-anterior 329.90 `
-  --cupom "CASA10" `
-  --frete "Frete grátis Full" `
-  --link "https://mercadolivre.com/sec/SEU_LINK_REAL"
-
-# Gerar cards PNG (4:5 e 9:16), mensagens e roteiro de vídeo em output/
-.venv\Scripts\python.exe -m src.cli generate
-
-# Atualizar os dados do site comparador em site/data/
-.venv\Scripts\python.exe -m src.cli build-site
-
-# Simular envio para o Telegram (modo seguro, não envia de verdade)
-.venv\Scripts\python.exe -m src.cli publish-telegram --produto "airfryer-mondial-4l" --dry-run
-
-# Enviar de fato para o Telegram (após configurar .env e usar ofertas reais)
-.venv\Scripts\python.exe -m src.cli publish-telegram --produto "airfryer-mondial-4l" --send
+.venv\Scripts\python.exe -m src.cli bot
 ```
 
-Para gerar ou publicar um único produto específico no `generate`:
+No chat privado do `@zebuscadorcasabot` (travado pelo `TELEGRAM_ADMIN_USER_ID` do `.env`):
+- **Encaminhe ou cole mensagens de cupom** (ML, Shopee, WhatsApp Magalu) → salva automaticamente no SQLite.
+- **Envie links de um produto** (1 por linha, com preço quando for Shopee/Magalu) → cadastra, gera cards + site, calcula Score e envia prévia com botão de 1 clique para publicar no `@zebuscadorcasa`.
+- **Comandos no chat:** `/ajuda`, `/cupons`, `/postar_cupons [ml|shopee|magalu]`, `/produtos`, `/atualizar`, `/shopee <busca>`, `/ciclo`, `/publicar <slug>`, `/meu_id`.
+
+### 2. Comandos Principais da CLI
 
 ```powershell
-.venv\Scripts\python.exe -m src.cli generate --produto "airfryer-mondial-4l"
+# Atualizar preços monitoráveis, gravar histórico, reconstruir site e publicar no GitHub Pages
+.venv\Scripts\python.exe -m src.cli run-cycle --push
+
+# Inspecionar um link curto ou cadastrar direto por links
+.venv\Scripts\python.exe -m src.cli inspect-link "https://meli.la/1gq7R1F"
+.venv\Scripts\python.exe -m src.cli add-from-links --categoria "Cozinha & Eletroportáteis" --ml "https://meli.la/..." --shopee "https://s.shopee.com.br/..." --shopee-preco 199.90
+
+# Consultar Score (0-100), pesquisar via navegador local e atualizar preços
+.venv\Scripts\python.exe -m src.cli score
+.venv\Scripts\python.exe -m src.cli research "Air Fryer Mondial AFN-40-BI" --lojas ml,magalu
+.venv\Scripts\python.exe -m src.cli refresh-prices
+
+# Cupons e integrações (Telegram / Shopee Affiliate Open API)
+.venv\Scripts\python.exe -m src.cli coupons
+.venv\Scripts\python.exe -m src.cli import-coupons --texto "..."
+.venv\Scripts\python.exe -m src.cli check-telegram
+.venv\Scripts\python.exe -m src.cli check-shopee
+.venv\Scripts\python.exe -m src.cli shopee-search "air fryer mondial"
+.venv\Scripts\python.exe -m src.cli shopee-shortlink "https://shopee.com.br/..."
+```
+
+### 3. Comandos Clássicos (cadastro e publicação manual)
+
+```powershell
+.venv\Scripts\python.exe -m src.cli list
+.venv\Scripts\python.exe -m src.cli add-product --id "slug" --nome "Nome" --categoria "Categoria"
+.venv\Scripts\python.exe -m src.cli add-offer --produto "slug" --marketplace "Magalu" --preco 238.01 --link "https://..."
+.venv\Scripts\python.exe -m src.cli generate --produto "slug"
+.venv\Scripts\python.exe -m src.cli build-site
+.venv\Scripts\python.exe -m src.cli publish-telegram --produto "slug" --dry-run
+.venv\Scripts\python.exe -m src.cli publish-telegram --produto "slug" --send
+.venv\Scripts\python.exe -m src.cli delete-product --id "slug"
+.venv\Scripts\python.exe -m src.cli clear-examples
 ```
 
 ---
 
 ## Visualizar o Site Comparador Localmente
-
-Você pode abrir `site/index.html` diretamente no navegador ou servir localmente via Python:
 
 ```powershell
 .venv\Scripts\python.exe -m http.server 8000 --directory site

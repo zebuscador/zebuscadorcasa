@@ -23,16 +23,21 @@
   - **Magalu (Parceiro/Influenciador):** e-mail alterado para `zebuscador@gmail.com`, vitrine confirmada como `Zebuscador` (`https://www.magazinevoce.com.br/magazinezebuscador/`), bio ajustada e canal oficial de ofertas no WhatsApp adicionado.
   - **Amazon Associados (Etapa 2):** reservado para após ~10 comparativos reais e publicação do site comparador.
 - **Operação & Automação (Fases 1, 2 e 3 concluídas):**
-  - Bot `@zebuscadorcasabot` configurado no `.env`, validado como administrador de `@zebuscadorcasa` e 1º comparativo real (`airfryer-mondial-4l`) publicado.
-  - **Fase 1:** `inspect-link`, `add-from-links`, `score` e `research` (Playwright Chrome/Edge).
-  - **Fase 2:** parser de cupons (ML/Shopee/Magalu), `refresh-prices` diário e bot privado no Telegram com prévia e confirmação em 1 clique.
-  - **Fase 3:** cliente plug-and-play da **Shopee Affiliate Open API** (`check-shopee`, `shopee-search`, `shopee-shortlink`), orquestrador `run-cycle`, scripts Windows (`scripts/iniciar_bot.ps1`, `scripts/instalar_agendamento.ps1`) e workflow do GitHub Pages (`.github/workflows/pages.yml`).
-  - Hospedagem escolhida para o site comparador: **GitHub Pages** (`https://zebuscador.github.io/zebuscadorcasa/`, repositório `https://github.com/zebuscador/zebuscadorcasa`).
+  - **Bot privado travado e testado:** `@zebuscadorcasabot` configurado no `.env` (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_ADMIN_USER_ID`), validado como administrador de `@zebuscadorcasa`, e testado com envio de cupons (3 cupons do ML capturados automaticamente) e cadastro rápido via link `meli.la`.
+  - **Padrão visual aprovado para Telegram:** `card_telegram.png` (16:9, `1200×675`, foto real do produto à esquerda, comparativo com fonte grande à direita e barra de economia sem espaço morto) + legenda limpa em blocos + botões inline clicáveis (`inline_keyboard`).
+  - **Site Comparador NO AR no GitHub Pages:** repositório público `https://github.com/zebuscador/zebuscadorcasa`, publicado automaticamente via `.github/workflows/pages.yml` em **`https://zebuscador.github.io/zebuscadorcasa/`**, exibindo comparativos reais e a seção **"Cupons ativos do dia"** com botão de copiar.
+  - **Automação completa (Fases 1, 2 e 3):** `link_extractor`, `scoring` (Score 0–100: Spread 45, Cobertura 20, Histórico 25 com 2+ dias reais, Atratividade 10), `browser_researcher`, `coupon_parser`, `price_updater`, `telegram_bot`, `shopee_api` (plug-and-play aguardando credenciais do suporte), `pipeline` (`run-cycle`) e scripts Windows (`scripts/`).
+- **Decisões técnicas e operacionais registradas:**
+  - Mercado Livre (`meli.la`) expõe nome, preço ao vivo e imagem via OpenGraph sem navegador (URL social mantida como `jfelix` por limitação do ML no mesmo CPF).
+  - Shopee e Magalu não expõem preço em HTTP simples; não automatizar login/geração de link logado no ML/Magalu nem tentar contornar bloqueios anti-bot ou CAPTCHAs.
+  - No Windows PowerShell padrão (sem liberar `ExecutionPolicy` para `.ps1`), ligar o bot diretamente com `.venv\Scripts\python.exe -m src.cli bot`.
+  - Regra de verdade histórica: média histórica e selo *"Menor histórico"* só são exibidos após **2 ou mais dias distintos** de coleta no SQLite.
 
 ### Próximos passos (etapa de operação)
-1. Travar o acesso privado do bot (`TELEGRAM_ADMIN_USER_ID` via `/meu_id`).
-2. Colar `SHOPEE_APP_ID` e `SHOPEE_APP_SECRET` no `.env` assim que o suporte da Shopee liberar a Open API.
-3. Criar o repositório no GitHub, fazer push inicial para ativar o GitHub Pages (`.github/workflows/pages.yml`), cadastrar os próximos produtos reais e adicionar o link do site no Instagram.
+1. Adicionar `https://zebuscador.github.io/zebuscadorcasa/` na bio do Instagram `@zebuscadorcasa` (junto com `https://t.me/zebuscadorcasa`) para liberar os títulos dos links.
+2. Cadastrar mais 3 a 8 produtos reais comparando 2–3 lojas pelo `@zebuscadorcasabot` e sincronizar o site com `.venv\Scripts\python.exe -m src.cli run-cycle --push`.
+3. Colar `SHOPEE_APP_ID` e `SHOPEE_APP_SECRET` no `.env` assim que o suporte da Shopee liberar a Open API e validar com `check-shopee`.
+4. *(Opcional)* Ativar agendamento diário no Windows (`scripts/instalar_agendamento.ps1`) e, após ~10 comparativos reais, aplicar na **Amazon Associados** (Etapa 2).
 
 ---
 
