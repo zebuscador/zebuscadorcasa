@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -190,6 +191,68 @@ def _format_coupons_digest(
     return "\n".join(lines)
 
 
+def _record_preview_message(
+    message_id: int | None, produto_id: str, db_path: Path
+) -> None:
+    if not message_id:
+        return
+    raw = get_bot_state("preview_map", default="{}", db_path=db_path) or "{}"
+    try:
+        mapping = json.loads(raw)
+        if not isinstance(mapping, dict):
+            mapping = {}
+    except ValueError:
+        mapping = {}
+    mapping[str(message_id)] = produto_id
+    if len(mapping) > 100:
+        keys = list(mapping.keys())[-100:]
+        mapping = {k: mapping[k] for k in keys}
+    set_bot_state("preview_map", json.dumps(mapping), db_path=db_path)
+
+
+def _resolve_replied_produto_id(
+    msg: dict[str, Any], db_path: Path
+) -> str | None:
+    reply = msg.get("reply_to_message")
+    if not isinstance(reply, dict):
+        return None
+
+    reply_mid = reply.get("message_id")
+    if reply_mid is not None:
+        raw = get_bot_state("preview_map", default="{}", db_path=db_path) or "{}"
+        try:
+            mapping = json.loads(raw)
+            if isinstance(mapping, dict) and str(reply_mid) in mapping:
+                return str(mapping[str(reply_mid)])
+        except ValueError:
+            pass
+
+    reply_text = (reply.get("text") or reply.get("caption") or "").strip()
+    m = re.search(r"Pr[eé]via pronta:\s*([a-z0-9-]+)", reply_text, re.IGNORECASE)
+    if m:
+        return m.group(1)
+    return None
+
+
+def _get_active_draft(db_path: Path) -> dict[str, Any] | None:
+    raw = get_bot_state("active_draft", default="", db_path=db_path) or ""
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else None
+    except ValueError:
+        return None
+
+
+def _set_active_draft(draft: dict[str, Any] | None, db_path: Path) -> None:
+    set_bot_state(
+        "active_draft",
+        json.dumps(draft) if draft is not None else "",
+        db_path=db_path,
+    )
+
+
 def _send_product_preview(
     client: TelegramBotClient,
     admin_chat_id: int,
@@ -227,14 +290,72 @@ def _send_product_preview(
             ]
         ]
     }
-    client.send_text(
+    res_hdr = client.send_text(
         admin_chat_id,
         (
             f"📦 <b>Prévia pronta:</b> <code>{html.escape(produto_id)}</code>\n"
-            f"📊 <b>Score:</b> {score_info['score']}/100 [<b>{score_info['classificacao']}</b>]"
+            f"📊 <b>Score:</b> {score_info['score']}/100 [<b>{score_info['classificacao']}</b>]\n"
+            "💡 <i>Responda (Reply) a esta mensagem com outro link para adicionar mais lojas.</i>"
         ),
     )
-    client.send_photo(admin_chat_id, card_path, caption, reply_markup=keyboard)
+    res_photo = client.send_photo(admin_chat_id, card_path, caption, reply_markup=keyboard)
+    _record_preview_message((res_hdr.get("result") or {}).get("message_id"), produto_id, db_path)
+    _record_preview_message((res_photo.get("result") or {}).get("message_id"), produto_id, db_path)
+
+
+def _send_draft_status(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    produto_id: str,
+    db_path: Path,
+) -> None:
+    comps = listar_comparativos(produto_id=produto_id, db_path=db_path)
+    if not comps:
+        return
+    comp = comps[0]
+    ofertas = comp.get("ofertas") or []
+    lines = [
+        f"🧩 <b>Montando comparativo:</b> {html.escape(comp['nome'])}",
+        f"🆔 <code>{html.escape(produto_id)}</code> | 📂 {html.escape(comp['categoria'])}",
+        "",
+        f"<b>Lojas adicionadas ({len(ofertas)}):</b>",
+    ]
+    for of in ofertas:
+        lines.append(f"• <b>{html.escape(of['marketplace'])}:</b> {format_brl(of['preco'])}")
+    lines.append("")
+    lines.append("Envie a próxima loja ou clique abaixo para finalizar:")
+    keyboard = {
+        "inline_keyboard": [
+            [
+                {"text": "✅ Fechar e gerar card", "callback_data": "close_draft"},
+                {"text": "❌ Cancelar montagem", "callback_data": "cancel_draft"},
+            ]
+        ]
+    }
+    res = client.send_text(admin_chat_id, "\n".join(lines), reply_markup=keyboard)
+    _record_preview_message((res.get("result") or {}).get("message_id"), produto_id, db_path)
+
+
+def _finalize_draft(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    db_path: Path,
+    output_dir: Path,
+    site_data_dir: Path,
+) -> None:
+    draft = _get_active_draft(db_path)
+    _set_active_draft(None, db_path)
+    if not draft or not draft.get("produto_id"):
+        client.send_text(admin_chat_id, "Nenhuma montagem com produto ativo para fechar.")
+        return
+
+    produto_id = str(draft["produto_id"])
+    comps = listar_comparativos(produto_id=produto_id, db_path=db_path)
+    if comps:
+        generate_content_for_product(comps[0], output_dir=output_dir)
+        generate_cards_for_product(comps[0], output_dir=output_dir)
+    build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+    _send_product_preview(client, admin_chat_id, produto_id, db_path, output_dir)
 
 
 def _handle_quick_offer(
@@ -244,17 +365,47 @@ def _handle_quick_offer(
     db_path: Path,
     output_dir: Path,
     site_data_dir: Path,
-) -> None:
+    target_produto_id: str | None = None,
+    draft_mode: bool = False,
+    draft_categoria: str | None = None,
+) -> str | None:
     parsed = parse_quick_offer_message(text)
     ofertas_raw = parsed["ofertas"]
+    forced_id = target_produto_id or parsed["id"]
+
+    existing_comp: dict[str, Any] | None = None
+    if forced_id:
+        found = listar_comparativos(produto_id=forced_id, db_path=db_path)
+        if found:
+            existing_comp = found[0]
+
     if not ofertas_raw:
+        if existing_comp and any(parsed[k] for k in ("nome", "categoria", "marca", "destaque", "notas")):
+            upsert_produto(
+                produto_id=existing_comp["id"],
+                nome=parsed["nome"] or existing_comp["nome"],
+                categoria=parsed["categoria"] or existing_comp["categoria"],
+                marca=parsed["marca"] or existing_comp.get("marca"),
+                destaque=parsed["destaque"] or existing_comp.get("destaque"),
+                imagem_url=existing_comp.get("imagem_url"),
+                notas=parsed["notas"] or existing_comp.get("notas"),
+                is_exemplo=False,
+                db_path=db_path,
+            )
+            comps = listar_comparativos(produto_id=existing_comp["id"], db_path=db_path)
+            if comps:
+                generate_content_for_product(comps[0], output_dir=output_dir)
+                generate_cards_for_product(comps[0], output_dir=output_dir)
+            build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+            _send_product_preview(client, admin_chat_id, existing_comp["id"], db_path, output_dir)
+            return existing_comp["id"]
         client.send_text(admin_chat_id, "Não encontrei links válidos na mensagem.")
-        return
+        return None
 
     resolved: list[dict[str, Any]] = []
     missing_prices: list[str] = []
-    best_name = parsed["nome"]
-    best_image: str | None = None
+    best_name = parsed["nome"] or (existing_comp["nome"] if existing_comp else None)
+    best_image: str | None = existing_comp.get("imagem_url") if existing_comp else None
 
     for item in ofertas_raw:
         meta = extract_link_metadata(item["url"])
@@ -284,32 +435,36 @@ def _handle_quick_offer(
         msg = (
             "⚠️ <b>Faltou informar o preço de alguma loja:</b>\n"
             + "\n".join(f"• {m}" for m in missing_prices)
-            + "\n\nEnvie no formato rápido:\n"
-            "<code>Categoria: Cozinha &amp; Eletroportáteis\n"
-            "ML: https://meli.la/...\n"
-            "Shopee: 265,10 | No Pix | https://s.shopee.com.br/...\n"
-            "Magalu: 238,01 | No Pix | https://magazineluiza.onelink.me/...</code>"
+            + "\n\nEnvie assim:\n"
+            "<code>265,10 | No Pix | https://s.shopee.com.br/...</code>\n"
+            "ou tudo junto com <code>Categoria: ...</code> + 1 loja por linha."
         )
         client.send_text(admin_chat_id, msg)
-        return
+        return None
 
     if not best_name:
         client.send_text(
             admin_chat_id,
             "⚠️ Não consegui detectar o nome do produto. Inclua uma linha <code>Produto: Nome do Modelo</code>.",
         )
-        return
+        return None
 
-    produto_id = parsed["id"] or slugify(best_name)
+    produto_id = forced_id or slugify(best_name)
+    categoria_final = (
+        parsed["categoria"]
+        or (existing_comp["categoria"] if existing_comp else None)
+        or draft_categoria
+        or "Casa & Cozinha"
+    )
     init_db(db_path)
     upsert_produto(
         produto_id=produto_id,
         nome=best_name,
-        categoria=parsed["categoria"],
-        marca=parsed["marca"],
-        destaque=parsed["destaque"],
+        categoria=categoria_final,
+        marca=parsed["marca"] or (existing_comp.get("marca") if existing_comp else None),
+        destaque=parsed["destaque"] or (existing_comp.get("destaque") if existing_comp else None),
         imagem_url=best_image,
-        notas=parsed["notas"],
+        notas=parsed["notas"] or (existing_comp.get("notas") if existing_comp else None),
         is_exemplo=False,
         db_path=db_path,
     )
@@ -324,12 +479,21 @@ def _handle_quick_offer(
             db_path=db_path,
         )
 
+    if draft_mode:
+        draft = _get_active_draft(db_path) or {}
+        draft["produto_id"] = produto_id
+        draft["categoria"] = categoria_final
+        _set_active_draft(draft, db_path)
+        _send_draft_status(client, admin_chat_id, produto_id, db_path)
+        return produto_id
+
     comps = listar_comparativos(produto_id=produto_id, db_path=db_path)
     if comps:
         generate_content_for_product(comps[0], output_dir=output_dir)
         generate_cards_for_product(comps[0], output_dir=output_dir)
     build_site_data(db_path=db_path, site_data_dir=site_data_dir)
     _send_product_preview(client, admin_chat_id, produto_id, db_path, output_dir)
+    return produto_id
 
 
 def _handle_admin_message(
@@ -350,8 +514,11 @@ def _handle_admin_message(
         help_msg = (
             "🤖 <b>Zé Buscador Casa — Painel Privado</b>\n\n"
             "• <b>Encaminhe ou cole cupons</b> (Telegram ML/Shopee ou WhatsApp Magalu) para salvar automaticamente.\n"
-            "• <b>Cole links de produto</b> (1 por linha, com preço quando for Shopee/Magalu) para cadastrar, gerar card + site e receber prévia com 1 clique para publicar.\n\n"
+            "• <b>Envie links juntos ou 1 por vez</b>: use <code>/novo</code> para mandar uma loja por mensagem e <code>/fechar</code> ao terminar — ou apenas <b>Responda (Reply)</b> à prévia de um produto com o próximo link!\n\n"
             "<b>Comandos:</b>\n"
+            "/novo [categoria] — inicia montagem de produto loja por loja\n"
+            "/fechar — finaliza montagem e gera prévia com card\n"
+            "/cancelar — cancela a montagem atual\n"
             "/cupons — lista cupons ativos\n"
             "/postar_cupons [ml|shopee|magalu] — prévia para postar cupons no canal\n"
             "/produtos — lista comparativos e Scores\n"
@@ -522,9 +689,70 @@ def _handle_admin_message(
         )
         return
 
-    # Mensagem livre ou encaminhada: distingue cupom vs. cadastro rápido por links
-    origem = _extract_forward_origin(msg)
+    if low.startswith("/novo"):
+        parts = text.split(maxsplit=1)
+        cat_arg = parts[1].strip() if len(parts) > 1 and parts[1].strip() else None
+        _set_active_draft({"produto_id": None, "categoria": cat_arg}, db_path)
+        cat_line = f"\n📂 Categoria padrão: <b>{html.escape(cat_arg)}</b>" if cat_arg else ""
+        client.send_text(
+            chat_id,
+            (
+                "🧩 <b>Modo montagem iniciado!</b>"
+                + cat_line
+                + "\n\nEnvie uma loja por mensagem:\n"
+                "• ML: só o link <code>https://meli.la/...</code>\n"
+                "• Shopee/Magalu: <code>265,10 | No Pix | https://...</code>\n\n"
+                "Quando terminar, envie /fechar (ou clique no botão)."
+            ),
+        )
+        return
+
+    if low.startswith("/fechar"):
+        _finalize_draft(client, chat_id, db_path, output_dir, site_data_dir)
+        return
+
+    if low.startswith("/cancelar"):
+        if _get_active_draft(db_path):
+            _set_active_draft(None, db_path)
+            client.send_text(chat_id, "❌ Montagem cancelada.")
+        else:
+            client.send_text(chat_id, "Não havia nenhuma montagem em andamento.")
+        return
+
+    # Mensagem livre ou encaminhada: 1) Reply a uma prévia/rascunho; 2) Rascunho ativo (/novo); 3) Cupom vs. Links
+    replied_pid = _resolve_replied_produto_id(msg, db_path)
     quick = parse_quick_offer_message(text)
+    if replied_pid and (
+        quick["ofertas"] or any(quick[k] for k in ("nome", "categoria", "marca", "destaque", "notas"))
+    ):
+        _handle_quick_offer(
+            client,
+            chat_id,
+            text,
+            db_path,
+            output_dir,
+            site_data_dir,
+            target_produto_id=replied_pid,
+            draft_mode=False,
+        )
+        return
+
+    active_draft = _get_active_draft(db_path)
+    if active_draft is not None and quick["ofertas"]:
+        _handle_quick_offer(
+            client,
+            chat_id,
+            text,
+            db_path,
+            output_dir,
+            site_data_dir,
+            target_produto_id=active_draft.get("produto_id"),
+            draft_mode=True,
+            draft_categoria=active_draft.get("categoria"),
+        )
+        return
+
+    origem = _extract_forward_origin(msg)
     distinct_stores = {o["marketplace"] for o in quick["ofertas"] if o["marketplace"]}
     looks_like_product_intake = bool(quick["nome"] or len(distinct_stores) >= 2 or "categoria:" in low)
 
@@ -568,12 +796,26 @@ def _handle_callback(
     cb: dict[str, Any],
     db_path: Path,
     output_dir: Path,
+    site_data_dir: Path,
 ) -> None:
     cb_id = str(cb["id"])
     data = str(cb.get("data") or "")
     msg = cb.get("message") or {}
     chat_id = int(msg["chat"]["id"])
     message_id = int(msg["message_id"])
+
+    if data == "close_draft":
+        client.clear_buttons(chat_id, message_id)
+        client.answer_callback(cb_id, "Gerando prévia...")
+        _finalize_draft(client, chat_id, db_path, output_dir, site_data_dir)
+        return
+
+    if data == "cancel_draft":
+        _set_active_draft(None, db_path)
+        client.clear_buttons(chat_id, message_id)
+        client.answer_callback(cb_id, "Montagem cancelada.")
+        client.send_text(chat_id, "❌ Montagem encerrada.")
+        return
 
     if data.startswith("cancel:"):
         client.clear_buttons(chat_id, message_id)
@@ -647,7 +889,7 @@ def process_update(
         chat_type = (msg.get("chat") or {}).get("type")
         if not admin_user_id or from_id != admin_user_id or chat_type != "private":
             return
-        _handle_callback(client, cb, db_path, output_dir)
+        _handle_callback(client, cb, db_path, output_dir, site_data_dir)
         return
 
     msg = update.get("message")

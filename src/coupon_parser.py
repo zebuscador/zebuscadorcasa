@@ -226,7 +226,7 @@ def parse_quick_offer_message(text: str) -> dict[str, Any]:
     parsed: dict[str, Any] = {
         "id": None,
         "nome": None,
-        "categoria": "Casa & Cozinha",
+        "categoria": None,
         "marca": None,
         "destaque": None,
         "notas": None,
