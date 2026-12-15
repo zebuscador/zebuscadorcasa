@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 import unicodedata
 from typing import Any
@@ -18,7 +19,7 @@ DESKTOP_USER_AGENT = (
 
 
 def parse_brl_price(text: str | None) -> float | None:
-    """Converte uma string com valor monetário (ex.: 'R$ 1.252,10' ou '252.10') em float."""
+    """Converte uma string com valor monetário (ex.: 'R$ 1.252,10', 'R$ 199' ou '252.10') em float."""
     if not text:
         return None
     cleaned = str(text).strip()
@@ -30,12 +31,62 @@ def parse_brl_price(text: str | None) -> float | None:
         except ValueError:
             return None
 
+    m_thou = re.search(r"(?<!\d)(\d{1,3}(?:\.\d{3})+)(?!\d)", cleaned)
+    if m_thou:
+        try:
+            return round(float(m_thou.group(1).replace(".", "")), 2)
+        except ValueError:
+            return None
+
     m_dot = re.search(r"(\d+(?:\.\d{1,2})?)", cleaned)
     if m_dot:
         try:
             return round(float(m_dot.group(1)), 2)
         except ValueError:
             return None
+    return None
+
+
+def _extract_html_price(raw_html: str, metas: dict[str, str]) -> float | None:
+    """Tenta extrair preço de metadados estruturados (product:price, itemprop, JSON-LD)."""
+    if metas.get("product:price:amount"):
+        val = parse_brl_price(metas["product:price:amount"])
+        if val and val > 0:
+            return val
+
+    for tag_match in re.finditer(r"<meta\b[^>]*>", raw_html, re.IGNORECASE):
+        tag = tag_match.group(0)
+        if not re.search(r'\bitemprop\s*=\s*["\']price["\']', tag, re.IGNORECASE):
+            continue
+        val_m = re.search(r'\bcontent\s*=\s*["\']([^"\']+)["\']', tag, re.IGNORECASE)
+        if val_m:
+            val = parse_brl_price(val_m.group(1))
+            if val and val > 0:
+                return val
+
+    for ld_match in re.finditer(
+        r'<script\b[^>]*type\s*=\s*["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+        raw_html,
+        re.IGNORECASE | re.DOTALL,
+    ):
+        raw_json = ld_match.group(1).strip()
+        if not raw_json:
+            continue
+        try:
+            data = json.loads(raw_json)
+        except ValueError:
+            continue
+        items = data if isinstance(data, list) else [data]
+        for entry in items:
+            if not isinstance(entry, dict):
+                continue
+            offers = entry.get("offers")
+            offer_list = offers if isinstance(offers, list) else [offers]
+            for of in offer_list:
+                if isinstance(of, dict) and of.get("price") is not None:
+                    val = parse_brl_price(str(of["price"]))
+                    if val and val > 0:
+                        return val
     return None
 
 
@@ -127,6 +178,7 @@ def extract_link_metadata(url: str, timeout: int = 15) -> dict[str, Any]:
 
     metas = _extract_meta_tags(resp.text or "")
     og_title = metas.get("og:title") or ""
+    og_desc = metas.get("og:description") or ""
     og_image = metas.get("og:image") or None
     if og_image:
         result["imagem_url"] = og_image
@@ -139,11 +191,12 @@ def extract_link_metadata(url: str, timeout: int = 15) -> dict[str, Any]:
     if marketplace == "Mercado Livre":
         is_affiliate = (
             "meli.la" in url.lower()
+            or "/sec/" in url.lower()
             or "matt_tool=" in final_url.lower()
             or "matt_word=" in final_url.lower()
         )
         m_ml = re.match(
-            r"^(.*?)\s*-\s*R\$\s*([\d\.]+,\d{2})\s*$",
+            r"^(.*?)\s*-\s*R\$\s*([\d\.]+(?:,\d{2})?)(?:\s*\|.*)?$",
             og_title,
         )
         if m_ml:
@@ -151,6 +204,14 @@ def extract_link_metadata(url: str, timeout: int = 15) -> dict[str, Any]:
             preco = parse_brl_price(m_ml.group(2))
         elif og_title:
             nome = re.sub(r"\s*\|\s*Mercado\s*Livre.*$", "", og_title, flags=re.IGNORECASE).strip()
+
+        if preco is None and og_desc:
+            m_desc = re.search(r"R\$\s*([\d\.]+(?:,\d{2})?)", og_desc)
+            if m_desc:
+                preco = parse_brl_price(m_desc.group(1))
+
+        if preco is None:
+            preco = _extract_html_price(resp.text or "", metas)
 
         m_mlb = re.search(r"(MLB-?\d+)", final_url, re.IGNORECASE)
         if m_mlb:
@@ -217,9 +278,14 @@ def extract_link_metadata(url: str, timeout: int = 15) -> dict[str, Any]:
         nome = og_title or None
 
     if preco is None and og_title:
-        m_generic = re.search(r"R\$\s*([\d\.]+,\d{2})", og_title)
+        m_generic = re.search(r"R\$\s*([\d\.]+(?:,\d{2})?)", og_title)
         if m_generic:
             preco = parse_brl_price(m_generic.group(1))
+
+    if preco is None and og_desc:
+        m_generic_desc = re.search(r"R\$\s*([\d\.]+(?:,\d{2})?)", og_desc)
+        if m_generic_desc:
+            preco = parse_brl_price(m_generic_desc.group(1))
 
     result["nome"] = nome or None
     result["preco"] = preco
