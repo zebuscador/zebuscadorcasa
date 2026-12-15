@@ -32,12 +32,14 @@
   - Shopee e Magalu não expõem preço em HTTP simples; não automatizar login/geração de link logado no ML/Magalu nem tentar contornar bloqueios anti-bot ou CAPTCHAs.
   - No Windows PowerShell padrão (sem liberar `ExecutionPolicy` para `.ps1`), ligar o bot diretamente com `.venv\Scripts\python.exe -m src.cli bot`.
   - Regra de verdade histórica: média histórica e selo *"Menor histórico"* só são exibidos após **2 ou mais dias distintos** de coleta no SQLite.
+  - **Estratégia de curadoria (Pipeline em 2 motores):** **Motor 1** com carteira fixa de 15–30 campeões de busca (histórico real, tráfego perene e aprovação na Amazon); **Motor 2** com giro geral de cupons usando link de campanha + 1 a 3 destaques cirúrgicos onde o cupom e seu teto de desconto geram economia real.
 
 ### Próximos passos (etapa de operação)
 1. Adicionar `https://zebuscador.github.io/zebuscadorcasa/` na bio do Instagram `@zebuscadorcasa` (junto com `https://t.me/zebuscadorcasa`) para liberar os títulos dos links.
 2. Cadastrar mais 3 a 8 produtos reais comparando 2–3 lojas pelo `@zebuscadorcasabot` e sincronizar o site com `.venv\Scripts\python.exe -m src.cli run-cycle --push`.
 3. Colar `SHOPEE_APP_ID` e `SHOPEE_APP_SECRET` no `.env` assim que o suporte da Shopee liberar a Open API e validar com `check-shopee`.
 4. *(Opcional)* Ativar agendamento diário no Windows (`scripts/instalar_agendamento.ps1`) e, após ~10 comparativos reais, aplicar na **Amazon Associados** (Etapa 2).
+5. **Backlog de melhoria:** implementar cálculo automático de **"preço final já com o cupom aplicado"** nos cards PNG, mensagens do Telegram e site comparador.
 
 ---
 
