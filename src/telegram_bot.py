@@ -705,7 +705,8 @@ def _handle_admin_message(
             "/apagar — escolhe e exclui um produto em 2 toques\n"
             "/atualizar — atualiza preços ao vivo dos links ML e Shopee\n"
             "/shopee &lt;busca&gt; — busca ofertas na Shopee API com link pronto\n"
-            "/ciclo — roda atualização completa de preços + site\n"
+            "/ciclo — atualiza preços, regera site e publica no GitHub\n"
+            "/subir_site — publica alterações no site (GitHub) sem rechecar preços\n"
             "/publicar &lt;slug&gt; — envia prévia de um produto salvo\n"
             "/meu_id — exibe seu ID numérico do Telegram"
         )
@@ -872,26 +873,44 @@ def _handle_admin_message(
     if low.startswith("/ciclo"):
         from src.pipeline import run_automation_cycle
 
-        client.send_text(chat_id, "⏳ Executando ciclo completo (preços + site)...")
+        client.send_text(chat_id, "⏳ Executando ciclo completo (preços + site + GitHub)...")
         res = run_automation_cycle(
             force_record=False,
             notify_drops=False,
-            git_push=False,
+            git_push=True,
             db_path=db_path,
             output_dir=output_dir,
             site_data_dir=site_data_dir,
         )
         ref = res["refresh"]
-        client.send_text(
-            chat_id,
-            (
-                "✅ <b>Ciclo concluído</b>\n"
-                f"• Links verificados: {ref['verificados']}\n"
-                f"• Atualizados/registrados: {len(ref['atualizados'])}\n"
-                f"• Quedas: {len(ref['alertas_queda'])}\n"
-                f"• Comparativos no site: {res['site_total']}"
-            ),
-        )
+        git_status = str(res.get("git_status", ""))
+        lines = [
+            "✅ <b>Ciclo concluído</b>",
+            f"• Links verificados: {ref['verificados']}",
+            f"• Atualizados/registrados: {len(ref['atualizados'])}",
+            f"• Quedas: {len(ref['alertas_queda'])}",
+            f"• Comparativos no site: {res['site_total']}",
+            f"• Site no GitHub: {html.escape(git_status)}",
+        ]
+        if git_status == "publicado via git push":
+            lines.append("\n🌐 O site no GitHub Pages atualiza no ar em ~30–60s.")
+        client.send_text(chat_id, "\n".join(lines))
+        return
+
+    if low.startswith("/subir_site"):
+        from src.pipeline import publish_site_to_github
+
+        client.send_text(chat_id, "⏳ Atualizando arquivos do site e enviando para o GitHub...")
+        res = publish_site_to_github(db_path=db_path, site_data_dir=site_data_dir)
+        git_status = str(res.get("git_status", ""))
+        lines = [
+            "✅ <b>Publicação do site concluída</b>",
+            f"• Comparativos no site: {res['site_total']}",
+            f"• Site no GitHub: {html.escape(git_status)}",
+        ]
+        if git_status == "publicado via git push":
+            lines.append("\n🌐 O site no GitHub Pages atualiza no ar em ~30–60s.")
+        client.send_text(chat_id, "\n".join(lines))
         return
 
     if low.startswith("/novo"):
