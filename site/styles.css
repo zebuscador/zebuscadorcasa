@@ -445,10 +445,43 @@ main {
   color: var(--cinza);
 }
 
+.campaigns-section,
 .coupons-section {
   margin-block-start: 2.25rem;
   display: grid;
   gap: 0.85rem;
+}
+
+.campaigns-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 1rem;
+}
+
+.campaign-card {
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  gap: 0.7rem;
+  padding-block: 1rem;
+  padding-inline: 1.1rem;
+  border-radius: var(--radius-card);
+  background-color: var(--superficie);
+  border: 1.5px solid var(--borda);
+  border-top: 4px solid var(--terracota);
+  box-shadow: 0 6px 18px rgba(31, 29, 26, 0.04);
+}
+
+.campaign-title {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.3;
+  color: var(--carvao);
+}
+
+.campaign-desc {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--cinza);
 }
 
 .section-header {

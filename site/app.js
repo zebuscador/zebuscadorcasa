@@ -3,6 +3,7 @@
 
   const state = {
     produtos: [],
+    campanhas: [],
     cupons: [],
     categoria: "Todas",
     busca: "",
@@ -17,6 +18,9 @@
     categories: document.getElementById("category-filters"),
     status: document.getElementById("results-status"),
     grid: document.getElementById("offers-grid"),
+    campaignsSection: document.getElementById("campaigns-section"),
+    campaignsStatus: document.getElementById("campaigns-status"),
+    campaignsGrid: document.getElementById("campaigns-grid"),
     couponsSection: document.getElementById("coupons-section"),
     couponsStatus: document.getElementById("coupons-status"),
     couponsGrid: document.getElementById("coupons-grid"),
@@ -352,6 +356,86 @@
     });
   }
 
+  function renderCampaigns() {
+    if (!els.campaignsSection || !els.campaignsGrid) return;
+    const campanhas = state.campanhas;
+    els.campaignsGrid.replaceChildren();
+
+    if (!campanhas || campanhas.length === 0) {
+      els.campaignsSection.hidden = true;
+      return;
+    }
+
+    els.campaignsSection.hidden = false;
+    if (els.campaignsStatus) {
+      els.campaignsStatus.textContent =
+        campanhas.length === 1
+          ? "1 loja ou campanha ativa"
+          : campanhas.length + " lojas e campanhas ativas";
+    }
+
+    campanhas.forEach(function (camp, idx) {
+      const card = createEl("article", "campaign-card");
+
+      const top = createEl("div", "coupon-top");
+      top.appendChild(createEl("span", "badge badge-cat", camp.marketplace || "Loja"));
+      if (camp.desconto_texto) {
+        top.appendChild(createEl("span", "badge badge-discount", camp.desconto_texto));
+      }
+      card.appendChild(top);
+
+      card.appendChild(createEl("h3", "campaign-title", camp.titulo || "Campanha em oferta"));
+
+      if (camp.descricao) {
+        card.appendChild(createEl("p", "campaign-desc", camp.descricao));
+      }
+
+      if (camp.cupom) {
+        const codeRow = createEl("div", "coupon-code-row");
+        const codeId = "campaign-code-" + idx;
+        const codeEl = createEl("code", "coupon-code", camp.cupom);
+        codeEl.id = codeId;
+        codeRow.appendChild(codeEl);
+
+        const copyWrap = createEl("span", "copy-wrap");
+        const copyBtn = createEl("button", "coupon-copy-btn");
+        copyBtn.type = "button";
+        copyBtn.setAttribute("command", "--copy");
+        copyBtn.setAttribute("commandfor", codeId);
+        copyBtn.appendChild(createSvgIcon("copy"));
+        copyBtn.appendChild(createSvgIcon("check"));
+        copyBtn.appendChild(createEl("span", null, "Copiar"));
+        copyWrap.appendChild(copyBtn);
+
+        const tip = createEl("span", "copy-tip");
+        tip.setAttribute("role", "status");
+        copyWrap.appendChild(tip);
+
+        codeRow.appendChild(copyWrap);
+        card.appendChild(codeRow);
+      }
+
+      const footer = createEl("div", "coupon-footer");
+      footer.appendChild(
+        createEl(
+          "span",
+          null,
+          camp.validade ? "Válido até " + camp.validade : "Oferta por tempo limitado"
+        )
+      );
+      if (camp.link_afiliado) {
+        const link = createEl("a", "coupon-link", "Ver loja em oferta");
+        link.href = camp.link_afiliado;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer nofollow sponsored";
+        footer.appendChild(link);
+      }
+      card.appendChild(footer);
+
+      els.campaignsGrid.appendChild(card);
+    });
+  }
+
   function renderCoupons() {
     if (!els.couponsSection || !els.couponsGrid) return;
     const cupons = state.cupons;
@@ -430,6 +514,7 @@
 
   function hydrate(payload) {
     state.produtos = Array.isArray(payload.produtos) ? payload.produtos : [];
+    state.campanhas = Array.isArray(payload.campanhas) ? payload.campanhas : [];
     state.cupons = Array.isArray(payload.cupons) ? payload.cupons : [];
     const hasExample = state.produtos.some(function (p) {
       return Boolean(p.is_exemplo);
@@ -448,6 +533,7 @@
 
     renderCategories();
     renderGrid();
+    renderCampaigns();
     renderCoupons();
   }
 

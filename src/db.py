@@ -100,12 +100,28 @@ def init_db(db_path: Path = DB_PATH) -> Path:
                 atualizado_em TEXT
             );
 
+            CREATE TABLE IF NOT EXISTS campanhas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                marketplace TEXT NOT NULL,
+                titulo TEXT NOT NULL,
+                desconto_texto TEXT,
+                descricao TEXT,
+                cupom TEXT,
+                link_afiliado TEXT NOT NULL,
+                validade TEXT,
+                ativo INTEGER DEFAULT 1,
+                criado_em TEXT,
+                atualizado_em TEXT
+            );
+
             CREATE INDEX IF NOT EXISTS idx_ofertas_prod_mkt_ativa
                 ON ofertas(produto_id, marketplace, ativa);
             CREATE INDEX IF NOT EXISTS idx_historico_prod
                 ON historico_precos(produto_id, coletado_em);
             CREATE INDEX IF NOT EXISTS idx_cupons_mkt_ativo
                 ON cupons(marketplace, ativo);
+            CREATE INDEX IF NOT EXISTS idx_campanhas_ativo
+                ON campanhas(ativo, atualizado_em);
             """
         )
     return db_path
@@ -544,6 +560,139 @@ def desativar_todos_cupons(db_path: Path = DB_PATH) -> int:
     with get_connection(db_path) as conn:
         cur = conn.execute(
             "UPDATE cupons SET ativo = 0, atualizado_em = ? WHERE ativo = 1",
+            (_now_iso(),),
+        )
+        return int(cur.rowcount)
+
+
+def atualizar_link_cupom(
+    codigo: str,
+    link: str,
+    marketplace: str | None = None,
+    db_path: Path = DB_PATH,
+) -> int:
+    """Atualiza o link de afiliado de um cupom existente e limpa marcador LINK_ORIGEM."""
+    from src.link_extractor import detect_marketplace
+
+    init_db(db_path)
+    code_clean = codigo.strip().upper()
+    now = _now_iso()
+    inferred_mkt = marketplace or detect_marketplace(link)
+    with get_connection(db_path) as conn:
+        if marketplace:
+            cur = conn.execute(
+                """
+                UPDATE cupons
+                SET link = ?,
+                    observacoes = CASE
+                        WHEN observacoes LIKE 'LINK_ORIGEM:%' THEN NULL
+                        ELSE observacoes
+                    END,
+                    ativo = 1,
+                    atualizado_em = ?
+                WHERE UPPER(codigo) = ? AND LOWER(marketplace) = LOWER(?)
+                """,
+                (link.strip(), now, code_clean, marketplace),
+            )
+        else:
+            cur = conn.execute(
+                """
+                UPDATE cupons
+                SET link = ?,
+                    marketplace = CASE
+                        WHEN (marketplace IS NULL OR marketplace = 'Outros') AND ? IS NOT NULL THEN ?
+                        ELSE marketplace
+                    END,
+                    observacoes = CASE
+                        WHEN observacoes LIKE 'LINK_ORIGEM:%' THEN NULL
+                        ELSE observacoes
+                    END,
+                    ativo = 1,
+                    atualizado_em = ?
+                WHERE UPPER(codigo) = ?
+                """,
+                (link.strip(), inferred_mkt, inferred_mkt, now, code_clean),
+            )
+        return int(cur.rowcount)
+
+
+def criar_campanha(
+    marketplace: str,
+    titulo: str,
+    link_afiliado: str,
+    desconto_texto: str | None = None,
+    descricao: str | None = None,
+    cupom: str | None = None,
+    validade: str | None = None,
+    db_path: Path = DB_PATH,
+) -> int:
+    """Cria uma campanha/vitrine de loja em oferta e retorna seu ID."""
+    init_db(db_path)
+    now = _now_iso()
+    cupom_clean = cupom.strip().upper() if cupom else None
+    with get_connection(db_path) as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO campanhas (
+                marketplace, titulo, desconto_texto, descricao, cupom,
+                link_afiliado, validade, ativo, criado_em, atualizado_em
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+            """,
+            (
+                marketplace,
+                titulo.strip(),
+                desconto_texto.strip() if desconto_texto else None,
+                descricao.strip() if descricao else None,
+                cupom_clean,
+                link_afiliado.strip(),
+                validade.strip() if validade else None,
+                now,
+                now,
+            ),
+        )
+        return int(cur.lastrowid)
+
+
+def listar_campanhas(
+    apenas_ativos: bool = True, db_path: Path = DB_PATH
+) -> list[dict[str, Any]]:
+    """Lista campanhas/lojas cadastradas."""
+    init_db(db_path)
+    where = "WHERE ativo = 1" if apenas_ativos else ""
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            f"SELECT * FROM campanhas {where} ORDER BY atualizado_em DESC, id DESC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def obter_campanha(campanha_id: int, db_path: Path = DB_PATH) -> dict[str, Any] | None:
+    """Busca uma campanha específica pelo ID."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM campanhas WHERE id = ?", (int(campanha_id),)
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def desativar_campanha_por_id(campanha_id: int, db_path: Path = DB_PATH) -> bool:
+    """Marca uma campanha específica como inativa pelo ID."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        cur = conn.execute(
+            "UPDATE campanhas SET ativo = 0, atualizado_em = ? WHERE id = ? AND ativo = 1",
+            (_now_iso(), int(campanha_id)),
+        )
+        return cur.rowcount > 0
+
+
+def desativar_todas_campanhas(db_path: Path = DB_PATH) -> int:
+    """Desativa todas as campanhas ativas e retorna quantas foram desativadas."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        cur = conn.execute(
+            "UPDATE campanhas SET ativo = 0, atualizado_em = ? WHERE ativo = 1",
             (_now_iso(),),
         )
         return int(cur.rowcount)

@@ -7,9 +7,20 @@ import json
 import re
 import unicodedata
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 
 import requests
+
+GENERIC_SHORTENER_HOSTS = {
+    "bit.ly",
+    "tinyurl.com",
+    "t.co",
+    "cutt.ly",
+    "rebrand.ly",
+    "linktr.ee",
+    "is.gd",
+    "ow.ly",
+}
 
 DESKTOP_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -116,6 +127,73 @@ def detect_marketplace(url: str) -> str | None:
     if "amzn.to" in target or "amazon.com" in target:
         return "Amazon"
     return None
+
+
+def resolve_url_hops(url: str, max_hops: int = 5, timeout: int = 10) -> str:
+    """Segue redirecionamentos HTTP 3xx lendo apenas o cabeçalho Location."""
+    cur = (url or "").strip()
+    if not cur:
+        return ""
+    for _ in range(max_hops):
+        try:
+            resp = requests.get(
+                cur,
+                headers={"User-Agent": DESKTOP_USER_AGENT},
+                allow_redirects=False,
+                stream=True,
+                timeout=timeout,
+            )
+            loc = resp.headers.get("Location")
+            status = resp.status_code
+            resp.close()
+        except requests.RequestException:
+            break
+        if status in (301, 302, 303, 307, 308) and loc:
+            cur = urljoin(cur, loc.strip())
+            continue
+        break
+    return cur
+
+
+def classify_affiliate_link(
+    url: str | None, marketplace: str | None = None
+) -> tuple[bool, str]:
+    """Valida se a URL possui tag pessoal de afiliado (rejeitando bit.ly e links genéricos)."""
+    raw = (url or "").strip()
+    if not raw:
+        return False, "sem link"
+
+    lower = raw.lower()
+    host = urlparse(lower).netloc.split(":")[0]
+    if host in GENERIC_SHORTENER_HOSTS or host.endswith(".bit.ly"):
+        return False, "link genérico de canal (bit.ly) — sem sua tag de afiliado"
+
+    mkt = (
+        marketplace
+        if marketplace and marketplace not in {"Outros", "Loja"}
+        else detect_marketplace(raw)
+    )
+    if mkt == "Mercado Livre":
+        if "meli.la" in host or "/sec/" in lower or "matt_word=" in lower:
+            return True, "link de afiliado Mercado Livre"
+        return False, "link do ML sem sua tag de afiliado (gere seu meli.la)"
+
+    if mkt == "Shopee":
+        if "s.shopee" in host or "shope.ee" in host or "shp.ee" in host:
+            return True, "link de afiliado Shopee"
+        return False, "link da Shopee sem tag de afiliado"
+
+    if mkt == "Magalu":
+        if "onelink.me" in host or "magazinevoce.com.br" in host or "promoter_id=" in lower:
+            return True, "link de afiliado Magalu"
+        return False, "link do Magalu sem sua tag de afiliado"
+
+    if mkt == "Amazon":
+        if "amzn.to" in host or "tag=" in lower:
+            return True, "link de afiliado Amazon"
+        return False, "link da Amazon sem sua tag de afiliado"
+
+    return False, "link não reconhecido como afiliado"
 
 
 def _extract_meta_tags(raw_html: str) -> dict[str, str]:

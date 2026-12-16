@@ -16,24 +16,39 @@ from src.build_site import build_site_data
 from src.card_gen import generate_cards_for_product
 from src.config import BRAND_HANDLE, BRAND_NAME, DB_PATH, OUTPUT_DIR, SITE_DATA_DIR, load_env
 from src.content_gen import format_brl, generate_content_for_product
-from src.coupon_parser import parse_forwarded_coupons, parse_quick_offer_message
+from src.coupon_parser import (
+    parse_forwarded_coupons,
+    parse_quick_offer_message,
+    parse_store_campaign_message,
+)
 from src.db import (
+    atualizar_link_cupom,
+    criar_campanha,
+    desativar_campanha_por_id,
     desativar_cupom_por_id,
+    desativar_todas_campanhas,
     desativar_todos_cupons,
     get_bot_state,
     init_db,
+    listar_campanhas,
     listar_comparativos,
     listar_cupons,
+    obter_campanha,
     registrar_oferta,
     remover_produto,
     set_bot_state,
     upsert_cupom,
     upsert_produto,
 )
-from src.link_extractor import extract_link_metadata, slugify
+from src.link_extractor import (
+    classify_affiliate_link,
+    extract_link_metadata,
+    slugify,
+)
 from src.price_updater import refresh_monitored_prices
 from src.scoring import calcular_score_comparativo
 from src.shopee_api import (
+    convert_shopee_url_to_affiliate,
     find_matching_shopee_offers,
     generate_shopee_short_link,
     is_shopee_api_configured,
@@ -189,8 +204,10 @@ def _format_coupons_digest(
         if regras:
             lines.append(" • ".join(regras))
         if cupom.get("link"):
-            href = html.escape(cupom["link"], quote=True)
-            lines.append(f'🔗 <a href="{href}">Ativar cupom ({mkt})</a>')
+            is_aff, _ = classify_affiliate_link(cupom["link"], cupom.get("marketplace"))
+            if is_aff:
+                href = html.escape(cupom["link"], quote=True)
+                lines.append(f'🔗 <a href="{href}">Ativar cupom ({mkt})</a>')
         lines.append("")
 
     lines.append(
@@ -417,6 +434,87 @@ def _send_delete_coupons_menu(
         admin_chat_id,
         "🎟 <b>Toque em um cupom para desativar:</b>",
         reply_markup={"inline_keyboard": rows},
+    )
+
+
+def _format_campaign_post(camp: dict[str, Any]) -> str:
+    mkt = html.escape(str(camp.get("marketplace") or "Loja"))
+    titulo = html.escape(str(camp.get("titulo") or "Campanha em oferta"))
+    lines = [f"🏪 <b>{titulo}</b>", f"🏷 {mkt}"]
+    if camp.get("desconto_texto"):
+        lines.append(f"🔥 <b>{html.escape(str(camp['desconto_texto']))}</b>")
+    if camp.get("descricao"):
+        lines.append(html.escape(str(camp["descricao"])))
+    if camp.get("cupom"):
+        lines.append(f"🎟 Cupom: <code>{html.escape(str(camp['cupom']))}</code>")
+    if camp.get("validade"):
+        lines.append(f"⏳ Válido até: {html.escape(str(camp['validade']))}")
+    lines.append("")
+    if camp.get("link_afiliado"):
+        href = html.escape(str(camp["link_afiliado"]), quote=True)
+        lines.append(f'🔗 <a href="{href}">Ver loja em oferta ({mkt})</a>')
+    lines.append("")
+    lines.append(
+        f"<i>{html.escape(BRAND_NAME)} ({html.escape(BRAND_HANDLE)}) • "
+        "Divulgação via link de afiliado. Estoque e preços sujeitos à loja.</i>"
+    )
+    return "\n".join(lines)
+
+
+def _send_delete_campaigns_menu(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    db_path: Path,
+) -> None:
+    camps = listar_campanhas(apenas_ativos=True, db_path=db_path)
+    if not camps:
+        client.send_text(admin_chat_id, "Nenhuma campanha/loja ativa para desativar.")
+        return
+    rows: list[list[dict[str, str]]] = []
+    for c in camps[:20]:
+        desc = f" ({c['desconto_texto']})" if c.get("desconto_texto") else ""
+        rows.append(
+            [
+                {
+                    "text": f"🗑 {c['marketplace']} • {c['titulo']}{desc}"[:56],
+                    "callback_data": f"del_camp:{c['id']}",
+                }
+            ]
+        )
+    rows.append(
+        [
+            {"text": "🧹 Desativar todas", "callback_data": "del_camp_all"},
+            {"text": "❌ Fechar", "callback_data": "cancel:del"},
+        ]
+    )
+    client.send_text(
+        admin_chat_id,
+        "🏪 <b>Toque em uma campanha/loja para desativar:</b>",
+        reply_markup={"inline_keyboard": rows},
+    )
+
+
+def _send_campaign_preview(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    camp: dict[str, Any],
+) -> None:
+    cid = int(camp["id"])
+    body = _format_campaign_post(camp)
+    keyboard = {
+        "inline_keyboard": [
+            [{"text": "🛍 Testar link da loja", "url": str(camp["link_afiliado"])}],
+            [
+                {"text": f"🚀 Publicar no {BRAND_HANDLE}", "callback_data": f"pub_camp:{cid}"},
+                {"text": "🗑 Apagar", "callback_data": f"del_camp:{cid}"},
+            ],
+        ]
+    }
+    client.send_text(
+        admin_chat_id,
+        body + "\n\n🌐 <i>Já salva no site local. Envie /subir_site para publicar no site.</i>",
+        reply_markup=keyboard,
+        disable_preview=True,
     )
 
 
@@ -692,23 +790,30 @@ def _handle_admin_message(
     if low.startswith("/start") or low.startswith("/ajuda"):
         help_msg = (
             "🤖 <b>Zé Buscador Casa — Painel Privado</b>\n\n"
-            "• <b>Encaminhe ou cole cupons</b> (Telegram ML/Shopee ou WhatsApp Magalu) para salvar automaticamente.\n"
-            "• <b>Envie links juntos ou 1 por vez</b>: ao mandar um link do ML ou Magalu, o bot já busca opções na Shopee para você juntar com 1 clique! Use <code>/novo</code> para mandar loja por loja e <code>/fechar</code> ao terminar, ou <b>Responda (Reply)</b> à prévia de um produto com o próximo link!\n\n"
-            "<b>Comandos:</b>\n"
-            "/novo [categoria] — inicia montagem de produto loja por loja\n"
-            "/fechar — finaliza montagem e gera prévia com card\n"
-            "/cancelar — cancela a montagem atual\n"
-            "/cupons — lista cupons ativos\n"
-            "/postar_cupons [ml|shopee|magalu] — prévia para postar cupons no canal\n"
-            "/apagar_cupons — desativa cupons em 1 toque\n"
-            "/produtos — lista comparativos e Scores\n"
-            "/apagar — escolhe e exclui um produto em 2 toques\n"
-            "/atualizar — atualiza preços ao vivo dos links ML e Shopee\n"
-            "/shopee &lt;busca&gt; — busca ofertas na Shopee API com link pronto\n"
-            "/ciclo — atualiza preços, regera site e publica no GitHub\n"
-            "/subir_site — publica alterações no site (GitHub) sem rechecar preços\n"
-            "/publicar &lt;slug&gt; — envia prévia de um produto salvo\n"
-            "/meu_id — exibe seu ID numérico do Telegram"
+            "<b>Comandos principais:</b>\n"
+            "/novo [categoria] • /fechar • /cancelar — cadastrar produto 1 loja por vez\n"
+            "/loja ... — cadastrar vitrine ou loja inteira em oferta\n"
+            "/lojas • /apagar_lojas — listar ou remover campanhas de loja\n"
+            "/cupons • /postar_cupons [loja] • /apagar_cupons — gerenciar cupons\n"
+            "/link_cupom CODIGO URL — vincular seu link afiliado a um cupom\n"
+            "/produtos • /apagar • /publicar &lt;slug&gt; — produtos salvos\n"
+            "/shopee &lt;busca&gt; — buscar ofertas na Shopee API\n"
+            "/atualizar — atualizar preços ao vivo\n"
+            "/subir_site — publicar alterações no site agora (GitHub)\n"
+            "/ciclo — atualizar preços + site + GitHub\n\n"
+            "📌 <b>Exemplos prontos para copiar:</b>\n\n"
+            "<b>1) Produto rápido (ML já puxa preço e acha na Shopee!):</b>\n"
+            "<code>https://meli.la/SEU_LINK</code>\n\n"
+            "<b>2) Produto completo (várias lojas):</b>\n"
+            "<code>Categoria: Cozinha &amp; Eletroportáteis\n"
+            "ML: https://meli.la/...\n"
+            "Shopee: 265,10 | No Pix | https://s.shopee.com.br/...\n"
+            "Magalu: 238,01 | No Pix | https://magazineluiza.onelink.me/...</code>\n\n"
+            "<b>3) Loja inteira / vitrine sem cupom:</b>\n"
+            "<code>/loja Loja Oficial WAP | Até 40% OFF em aspiradores e airfryers | https://meli.la/SEU_LINK</code>\n\n"
+            "<b>4) Vincular seu link a um cupom do ML:</b>\n"
+            "Encaminhe os cupons do canal do ML e depois responda:\n"
+            "<code>/link_cupom DESCONTOEXTRA https://meli.la/SEU_LINK</code>"
         )
         client.send_text(chat_id, help_msg)
         return
@@ -725,10 +830,19 @@ def _handle_admin_message(
             client.send_text(chat_id, "Nenhum cupom ativo salvo ainda. Encaminhe uma mensagem de cupom para mim!")
             return
         lines = [f"🎟 <b>Cupons ativos ({len(cupons)}):</b>", ""]
+        has_missing_link = False
         for c in cupons[:15]:
             desc = f" — {html.escape(c['desconto_texto'])}" if c.get("desconto_texto") else ""
             val = f" (até {html.escape(c['validade'])})" if c.get("validade") else ""
-            lines.append(f"• <b>{html.escape(c['marketplace'])}</b>: <code>{html.escape(c['codigo'])}</code>{desc}{val}")
+            is_aff, _ = classify_affiliate_link(c.get("link"), c.get("marketplace"))
+            link_tag = "" if is_aff else " • ⚠️ <i>sem link afiliado</i>"
+            if not is_aff:
+                has_missing_link = True
+            lines.append(
+                f"• <b>{html.escape(c['marketplace'])}</b>: <code>{html.escape(c['codigo'])}</code>{desc}{val}{link_tag}"
+            )
+        if has_missing_link:
+            lines.append("\n💡 Use <code>/link_cupom CODIGO https://meli.la/...</code> para adicionar seu link.")
         client.send_text(
             chat_id,
             "\n".join(lines),
@@ -737,6 +851,61 @@ def _handle_admin_message(
                     [{"text": "🗑 Desativar cupons", "callback_data": "menu_del_c"}]
                 ]
             },
+        )
+        return
+
+    if low.startswith("/link_cupom"):
+        parts = text.split(maxsplit=2)
+        if len(parts) < 3:
+            client.send_text(
+                chat_id,
+                "Use: <code>/link_cupom CODIGO https://meli.la/...</code>",
+            )
+            return
+        codigo = parts[1].strip().upper()
+        raw_url = parts[2].strip()
+        m_url = re.search(r"https?://\S+", raw_url)
+        if not m_url:
+            client.send_text(chat_id, "⚠️ Informe uma URL válida junto com o código.")
+            return
+        url_final = m_url.group(0).rstrip(".,;)>]")
+
+        shopee_converted = False
+        if is_shopee_api_configured() and any(
+            k in url_final.lower() for k in ("shopee", "shope.ee", "shp.ee", "bit.ly")
+        ):
+            conv = convert_shopee_url_to_affiliate(url_final)
+            if conv:
+                url_final = conv
+                shopee_converted = True
+
+        is_aff, reason = classify_affiliate_link(url_final)
+        if not is_aff:
+            client.send_text(
+                chat_id,
+                (
+                    f"⚠️ <b>Link bloqueado ({html.escape(reason)}).</b>\n\n"
+                    "No Mercado Livre, abra a página logado e gere seu link <code>https://meli.la/...</code> "
+                    "na barra de afiliados antes de vincular ao cupom."
+                ),
+            )
+            return
+
+        updated = atualizar_link_cupom(codigo, url_final, db_path=db_path)
+        if updated == 0:
+            client.send_text(
+                chat_id,
+                f"Cupom <code>{html.escape(codigo)}</code> não encontrado. Confira a lista em /cupons.",
+            )
+            return
+        build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+        conv_note = " (convertido via Shopee API)" if shopee_converted else ""
+        client.send_text(
+            chat_id,
+            (
+                f"✅ Link afiliado vinculado ao cupom <code>{html.escape(codigo)}</code>{conv_note}!\n"
+                "💡 Envie /postar_cupons para postar no canal ou /subir_site para atualizar o site."
+            ),
         )
         return
 
@@ -913,6 +1082,95 @@ def _handle_admin_message(
         client.send_text(chat_id, "\n".join(lines))
         return
 
+    if re.match(r"^/lojas\b", low):
+        camps = listar_campanhas(apenas_ativos=True, db_path=db_path)
+        if not camps:
+            client.send_text(
+                chat_id,
+                (
+                    "Nenhuma campanha de loja ativa ainda.\n\n"
+                    "Exemplo de uso:\n"
+                    "<code>/loja Loja Oficial WAP | Até 40% OFF em aspiradores e airfryers | https://meli.la/...</code>"
+                ),
+            )
+            return
+        lines = [f"🏪 <b>Lojas e campanhas ativas ({len(camps)}):</b>", ""]
+        for c in camps[:15]:
+            desc = f" — {html.escape(c['desconto_texto'])}" if c.get("desconto_texto") else ""
+            cup = f" | Cupom: <code>{html.escape(c['cupom'])}</code>" if c.get("cupom") else ""
+            lines.append(
+                f"• <b>{html.escape(c['marketplace'])}</b>: {html.escape(c['titulo'])}{desc}{cup}"
+            )
+        client.send_text(
+            chat_id,
+            "\n".join(lines),
+            reply_markup={
+                "inline_keyboard": [
+                    [{"text": "🗑 Desativar campanhas", "callback_data": "menu_del_camp"}]
+                ]
+            },
+        )
+        return
+
+    if re.match(r"^/(?:apagar_lojas|deletar_lojas)\b", low):
+        _send_delete_campaigns_menu(client, chat_id, db_path)
+        return
+
+    if re.match(r"^/(?:loja|campanha)\b", low):
+        parsed_camp = parse_store_campaign_message(text)
+        if not parsed_camp.get("titulo") or not parsed_camp.get("link"):
+            client.send_text(
+                chat_id,
+                (
+                    "⚠️ <b>Informe pelo menos o título e o seu link de afiliado.</b>\n\n"
+                    "<b>Exemplo:</b>\n"
+                    "<code>/loja Loja Oficial WAP | Até 40% OFF em aspiradores e airfryers | https://meli.la/SEU_LINK</code>\n\n"
+                    "<b>Com cupom e validade opcional:</b>\n"
+                    "<code>/loja Casa &amp; Cozinha ML | Até 30% OFF | Cupom: DESCONTO30 | Até 01/01 | https://meli.la/SEU_LINK</code>"
+                ),
+            )
+            return
+
+        link_final = str(parsed_camp["link"])
+        mkt_final = str(parsed_camp["marketplace"])
+
+        if is_shopee_api_configured() and (
+            mkt_final == "Shopee"
+            or any(k in link_final.lower() for k in ("shopee", "shope.ee", "shp.ee", "bit.ly"))
+        ):
+            conv = convert_shopee_url_to_affiliate(link_final)
+            if conv:
+                link_final = conv
+                mkt_final = "Shopee"
+
+        is_aff, reason = classify_affiliate_link(link_final, mkt_final if mkt_final != "Loja" else None)
+        if not is_aff:
+            client.send_text(
+                chat_id,
+                (
+                    f"⚠️ <b>Link recusado ({html.escape(reason)}).</b>\n\n"
+                    "Links <code>bit.ly</code> ou sem tag pessoal não geram comissão.\n"
+                    "Abra a página logado no marketplace, gere o seu <code>meli.la/...</code> (ou link afiliado da Shopee/Magalu) e envie novamente."
+                ),
+            )
+            return
+
+        cid = criar_campanha(
+            marketplace=mkt_final,
+            titulo=str(parsed_camp["titulo"]),
+            link_afiliado=link_final,
+            desconto_texto=parsed_camp.get("desconto_texto"),
+            descricao=parsed_camp.get("descricao"),
+            cupom=parsed_camp.get("cupom"),
+            validade=parsed_camp.get("validade"),
+            db_path=db_path,
+        )
+        build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+        camp = obter_campanha(cid, db_path=db_path)
+        if camp:
+            _send_campaign_preview(client, chat_id, camp)
+        return
+
     if low.startswith("/novo"):
         parts = text.split(maxsplit=1)
         cat_arg = parts[1].strip() if len(parts) > 1 and parts[1].strip() else None
@@ -982,7 +1240,33 @@ def _handle_admin_message(
 
     coupons = parse_forwarded_coupons(text, origem=origem)
     if coupons and not looks_like_product_intake:
+        saved_ok: list[dict[str, Any]] = []
+        saved_blocked: list[dict[str, Any]] = []
+        shopee_api_on = is_shopee_api_configured()
+
         for cp in coupons:
+            raw_link = cp.get("link")
+            link_to_save: str | None = raw_link
+            obs: str | None = None
+            shopee_converted = False
+            blocked_reason: str | None = None
+
+            if raw_link:
+                if shopee_api_on and (
+                    cp["marketplace"] == "Shopee"
+                    or any(k in raw_link.lower() for k in ("shopee", "shope.ee", "shp.ee", "bit.ly"))
+                ):
+                    conv = convert_shopee_url_to_affiliate(raw_link)
+                    if conv:
+                        link_to_save = conv
+                        shopee_converted = True
+
+                is_aff, reason = classify_affiliate_link(link_to_save, cp["marketplace"])
+                if not is_aff:
+                    link_to_save = None
+                    obs = f"LINK_ORIGEM: {raw_link}"
+                    blocked_reason = reason
+
             upsert_cupom(
                 marketplace=cp["marketplace"],
                 codigo=cp["codigo"],
@@ -990,19 +1274,47 @@ def _handle_admin_message(
                 compra_minima=cp.get("compra_minima"),
                 desconto_maximo=cp.get("desconto_maximo"),
                 validade=cp.get("validade"),
-                link=cp.get("link"),
+                link=link_to_save,
                 origem=cp.get("origem"),
+                observacoes=obs,
                 db_path=db_path,
             )
+            entry = {
+                **cp,
+                "link_final": link_to_save,
+                "raw_link": raw_link,
+                "shopee_converted": shopee_converted,
+                "blocked_reason": blocked_reason,
+            }
+            if blocked_reason:
+                saved_blocked.append(entry)
+            else:
+                saved_ok.append(entry)
+
         build_site_data(db_path=db_path, site_data_dir=site_data_dir)
         lines = [f"✅ <b>{len(coupons)} cupom(ns) salvo(s)!</b>", ""]
-        for cp in coupons:
+        for cp in saved_ok:
             desc = f" ({html.escape(cp['desconto_texto'])})" if cp.get("desconto_texto") else ""
+            tag = " • ✅ <i>Link Shopee convertido!</i>" if cp.get("shopee_converted") else ""
             lines.append(
-                f"• <b>{html.escape(cp['marketplace'])}</b>: <code>{html.escape(cp['codigo'])}</code>{desc}"
+                f"• <b>{html.escape(cp['marketplace'])}</b>: <code>{html.escape(cp['codigo'])}</code>{desc}{tag}"
             )
-        lines.append("\nEnvie /postar_cupons quando quiser prévia para postar no canal.")
-        client.send_text(chat_id, "\n".join(lines))
+        if saved_blocked:
+            lines.append("")
+            lines.append("⚠️ <b>Links genéricos bloqueados (não geram comissão):</b>")
+            for cp in saved_blocked:
+                desc = f" ({html.escape(cp['desconto_texto'])})" if cp.get("desconto_texto") else ""
+                lines.append(
+                    f"• <b>{html.escape(cp['marketplace'])}</b>: <code>{html.escape(cp['codigo'])}</code>{desc}"
+                )
+                if cp.get("raw_link"):
+                    lines.append(f"  1) Abra logado: {html.escape(cp['raw_link'])}")
+                lines.append(
+                    f"  2) Gere seu <code>meli.la</code> e envie:\n"
+                    f"  <code>/link_cupom {html.escape(cp['codigo'])} https://meli.la/SEU_LINK</code>"
+                )
+        lines.append("\nEnvie /postar_cupons para prévia ou /subir_site para publicar no site.")
+        client.send_text(chat_id, "\n".join(lines), disable_preview=True)
         return
 
     if quick["ofertas"]:
@@ -1038,6 +1350,11 @@ def _handle_callback(
         _send_delete_coupons_menu(client, chat_id, db_path)
         return
 
+    if data == "menu_del_camp":
+        client.answer_callback(cb_id)
+        _send_delete_campaigns_menu(client, chat_id, db_path)
+        return
+
     if data.startswith("del_p:"):
         pid = data.split(":", 1)[1]
         comps = listar_comparativos(produto_id=pid, db_path=db_path)
@@ -1067,7 +1384,7 @@ def _handle_callback(
             client.answer_callback(cb_id, "Produto excluído!")
             client.send_text(
                 chat_id,
-                f"🗑 Produto <code>{html.escape(pid)}</code> excluído.\n💡 Rode /ciclo (ou <code>run-cycle --push</code>) quando quiser atualizar o site público.",
+                f"🗑 Produto <code>{html.escape(pid)}</code> excluído.\n💡 Envie /subir_site (ou /ciclo) quando quiser atualizar o site público.",
             )
         else:
             client.answer_callback(cb_id, "Produto não encontrado.")
@@ -1112,6 +1429,53 @@ def _handle_callback(
         build_site_data(db_path=db_path, site_data_dir=site_data_dir)
         client.answer_callback(cb_id, f"{count} desativado(s)!")
         client.send_text(chat_id, f"🧹 <b>{count}</b> cupom(ns) desativado(s).")
+        return
+
+    if data.startswith("del_camp:"):
+        raw_cid = data.split(":", 1)[1]
+        try:
+            cid = int(raw_cid)
+        except ValueError:
+            client.answer_callback(cb_id, "Campanha inválida.")
+            return
+        ok = desativar_campanha_por_id(cid, db_path=db_path)
+        client.clear_buttons(chat_id, message_id)
+        if ok:
+            build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+            client.answer_callback(cb_id, "Campanha removida!")
+            client.send_text(
+                chat_id,
+                "✅ Campanha desativada e removida do site local.\n💡 Envie /subir_site para atualizar o site no ar.",
+            )
+        else:
+            client.answer_callback(cb_id, "Campanha já estava inativa.")
+        return
+
+    if data == "del_camp_all":
+        client.answer_callback(cb_id)
+        client.send_text(
+            chat_id,
+            "⚠️ Desativar <b>TODAS</b> as campanhas de loja ativas agora?",
+            reply_markup={
+                "inline_keyboard": [
+                    [
+                        {"text": "✅ Sim, desativar todas", "callback_data": "del_camp_all_ok"},
+                        {"text": "❌ Cancelar", "callback_data": "cancel:del"},
+                    ]
+                ]
+            },
+        )
+        return
+
+    if data == "del_camp_all_ok":
+        count = desativar_todas_campanhas(db_path=db_path)
+        client.clear_buttons(chat_id, message_id)
+        build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+        client.answer_callback(cb_id, f"{count} desativada(s)!")
+        client.send_text(
+            chat_id,
+            f"🧹 <b>{count}</b> campanha(s) desativada(s).\n💡 Envie /subir_site para atualizar o site no ar.",
+        )
         return
 
     if data.startswith("skip_sh:"):
@@ -1247,6 +1611,50 @@ def _handle_callback(
         except Exception as exc:
             client.answer_callback(cb_id, "Erro ao publicar cupons")
             client.send_text(chat_id, f"❌ Falha ao publicar cupons: {html.escape(str(exc))}")
+        return
+
+    if data.startswith("pub_camp:"):
+        raw_cid = data.split(":", 1)[1]
+        try:
+            cid = int(raw_cid)
+        except ValueError:
+            client.answer_callback(cb_id, "Campanha inválida.")
+            return
+        camp = obter_campanha(cid, db_path=db_path)
+        if not camp or not camp.get("ativo"):
+            client.answer_callback(cb_id, "Campanha não encontrada.")
+            return
+        env = load_env()
+        target_channel = env.get("TELEGRAM_CHAT_ID") or BRAND_HANDLE
+        body = _format_campaign_post(camp)
+        keyboard = {
+            "inline_keyboard": [
+                [
+                    {
+                        "text": f"🛍 Ver loja em oferta ({camp['marketplace']})",
+                        "url": str(camp["link_afiliado"]),
+                    }
+                ]
+            ]
+        }
+        try:
+            res = client.send_text(
+                target_channel,
+                body,
+                parse_mode="HTML",
+                reply_markup=keyboard,
+                disable_preview=True,
+            )
+            msg_id = (res.get("result") or {}).get("message_id", "")
+            client.clear_buttons(chat_id, message_id)
+            client.answer_callback(cb_id, "Campanha publicada!")
+            client.send_text(
+                chat_id,
+                f"🚀 Campanha publicada em <b>{html.escape(target_channel)}</b>! (message_id={msg_id})",
+            )
+        except Exception as exc:
+            client.answer_callback(cb_id, "Erro ao publicar campanha")
+            client.send_text(chat_id, f"❌ Falha ao publicar campanha: {html.escape(str(exc))}")
 
 
 def process_update(

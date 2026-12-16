@@ -8,10 +8,12 @@ import re
 import time
 import unicodedata
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
 
 import requests
 
 from src.config import load_env
+from src.link_extractor import resolve_url_hops
 
 SHOPEE_GRAPHQL_URL = "https://open-api.affiliate.shopee.com.br/graphql"
 
@@ -212,6 +214,51 @@ def generate_shopee_short_link(
     if not short_link:
         raise RuntimeError("Shopee Open API não retornou shortLink.")
     return str(short_link)
+
+
+_SHOPEE_TRACKING_PARAMS = {
+    "mmp_pid",
+    "uls_trackid",
+    "gad_source",
+    "gclid",
+    "smtt",
+    "sp_atk",
+    "xptdk",
+    "fbclid",
+    "deep_and_web",
+}
+
+
+def convert_shopee_url_to_affiliate(url: str) -> str | None:
+    """Resolve links da Shopee (incluindo bit.ly/s.shopee) e gera shortLink pessoal via API."""
+    if not is_shopee_api_configured() or not (url or "").strip():
+        return None
+
+    target = url.strip()
+    host = urlparse(target.lower()).netloc.split(":")[0]
+    if "shopee.com.br" not in host:
+        resolved = resolve_url_hops(target)
+        if resolved:
+            target = resolved
+
+    resolved_host = urlparse(target.lower()).netloc.split(":")[0]
+    if "shopee.com" not in resolved_host:
+        return None
+
+    parts = urlsplit(target)
+    kept_params = [
+        (k, v)
+        for k, v in parse_qsl(parts.query, keep_blank_values=False)
+        if not k.lower().startswith(("utm_", "af_"))
+        and k.lower() not in _SHOPEE_TRACKING_PARAMS
+    ]
+    clean_url = urlunsplit(
+        (parts.scheme or "https", parts.netloc, parts.path, urlencode(kept_params), "")
+    )
+    try:
+        return generate_shopee_short_link(clean_url)
+    except Exception:
+        return None
 
 
 def check_shopee_api() -> dict[str, Any]:

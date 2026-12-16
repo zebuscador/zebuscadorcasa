@@ -295,3 +295,87 @@ def parse_quick_offer_message(text: str) -> dict[str, Any]:
         )
 
     return parsed
+
+
+def parse_store_campaign_message(text: str) -> dict[str, Any]:
+    """Interpreta mensagem /loja (ou /campanha) com título, desconto opcional, cupom e link."""
+    body = re.sub(r"^\s*/(?:loja|campanha)(?:@\w+)?\b", "", text or "", flags=re.IGNORECASE).strip()
+
+    m_url = re.search(r"https?://\S+", body)
+    link = m_url.group(0).rstrip(".,;)>]") if m_url else None
+    text_no_url = (
+        (body[: m_url.start()] + " " + body[m_url.end() :]).strip() if m_url else body
+    )
+
+    chunks = [c.strip() for c in re.split(r"\s*\|\s*|\r?\n", text_no_url) if c.strip()]
+
+    cupom: str | None = None
+    validade: str | None = None
+    explicit_mkt: str | None = None
+    free_chunks: list[str] = []
+
+    for chunk in chunks:
+        m_cup = re.match(
+            r"^(?:cupom|c[oó]digo)\s*[:\-–—]\s*([A-Z0-9_-]{4,24})$",
+            chunk,
+            re.IGNORECASE,
+        )
+        if m_cup:
+            cupom = m_cup.group(1).strip().upper()
+            continue
+
+        m_val = re.match(
+            r"^(?:validade\s*[:\-–—]\s*|v[aá]lido\s+at[eé]\s*[:\-–—]?\s*)(.+)$",
+            chunk,
+            re.IGNORECASE,
+        )
+        if not m_val:
+            m_val = re.match(
+                r"^at[eé]\s+(\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?.*|(?:hoje|amanh[aã]|domingo|segunda|ter[çc]a|quarta|quinta|sexta|s[aá]bado).*)$",
+                chunk,
+                re.IGNORECASE,
+            )
+        if m_val:
+            validade = m_val.group(1).strip()
+            continue
+
+        m_mkt = re.match(r"^(?:loja|marketplace)\s*[:\-–—]\s*(.+)$", chunk, re.IGNORECASE)
+        if m_mkt:
+            explicit_mkt = detect_marketplace_from_text(m_mkt.group(1))
+            if explicit_mkt == "Outros":
+                explicit_mkt = m_mkt.group(1).strip()
+            continue
+
+        free_chunks.append(chunk)
+
+    titulo = free_chunks[0] if free_chunks else None
+    desconto_texto: str | None = None
+    desc_parts: list[str] = []
+
+    if len(free_chunks) >= 2:
+        second = free_chunks[1]
+        if len(second) <= 48 and re.search(r"(?:%|off\b|r\$|frete|desconto)", second, re.IGNORECASE):
+            desconto_texto = second
+        else:
+            desc_parts.append(second)
+    if len(free_chunks) >= 3:
+        desc_parts.extend(free_chunks[2:])
+
+    descricao = " • ".join(desc_parts) if desc_parts else None
+
+    mkt = explicit_mkt
+    if not mkt and link:
+        mkt = detect_marketplace(link)
+    if not mkt:
+        inferred = detect_marketplace_from_text(body)
+        mkt = None if inferred == "Outros" else inferred
+
+    return {
+        "titulo": titulo,
+        "desconto_texto": desconto_texto,
+        "descricao": descricao,
+        "cupom": cupom,
+        "validade": validade,
+        "link": link,
+        "marketplace": mkt or "Loja",
+    }

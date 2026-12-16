@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from src.config import BRAND_EMAIL, BRAND_HANDLE, BRAND_NAME, DB_PATH, SITE_DATA_DIR, TELEGRAM_URL
-from src.db import init_db, listar_comparativos, listar_cupons
+from src.db import init_db, listar_campanhas, listar_comparativos, listar_cupons
+from src.link_extractor import classify_affiliate_link
 
 
 def build_site_data(
@@ -17,7 +18,24 @@ def build_site_data(
     """Gera ofertas.json e ofertas.js para o site estático funcionar via HTTP ou file://."""
     init_db(db_path)
     comparativos = listar_comparativos(db_path=db_path)
-    cupons = listar_cupons(apenas_ativos=True, db_path=db_path)
+
+    cupons_sanitizados: list[dict[str, Any]] = []
+    for c in listar_cupons(apenas_ativos=True, db_path=db_path):
+        c_copy = dict(c)
+        if c_copy.get("link"):
+            ok, _ = classify_affiliate_link(c_copy["link"], c_copy.get("marketplace"))
+            if not ok:
+                c_copy["link"] = None
+        if str(c_copy.get("observacoes") or "").startswith("LINK_ORIGEM:"):
+            c_copy["observacoes"] = None
+        cupons_sanitizados.append(c_copy)
+
+    campanhas_validas: list[dict[str, Any]] = []
+    for camp in listar_campanhas(apenas_ativos=True, db_path=db_path):
+        ok, _ = classify_affiliate_link(camp.get("link_afiliado"), camp.get("marketplace"))
+        if ok:
+            campanhas_validas.append(dict(camp))
+
     payload: dict[str, Any] = {
         "gerado_em": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "marca": {
@@ -27,7 +45,8 @@ def build_site_data(
             "telegram": TELEGRAM_URL,
         },
         "produtos": comparativos,
-        "cupons": cupons,
+        "campanhas": campanhas_validas,
+        "cupons": cupons_sanitizados,
     }
 
     site_data_dir.mkdir(parents=True, exist_ok=True)
