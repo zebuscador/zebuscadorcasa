@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import json
 import re
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -17,11 +18,14 @@ from src.config import BRAND_HANDLE, BRAND_NAME, DB_PATH, OUTPUT_DIR, SITE_DATA_
 from src.content_gen import format_brl, generate_content_for_product
 from src.coupon_parser import parse_forwarded_coupons, parse_quick_offer_message
 from src.db import (
+    desativar_cupom_por_id,
+    desativar_todos_cupons,
     get_bot_state,
     init_db,
     listar_comparativos,
     listar_cupons,
     registrar_oferta,
+    remover_produto,
     set_bot_state,
     upsert_cupom,
     upsert_produto,
@@ -355,6 +359,67 @@ def _send_shopee_suggestions_if_missing(
     )
 
 
+def _send_delete_products_menu(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    db_path: Path,
+) -> None:
+    comps = [c for c in listar_comparativos(db_path=db_path) if not c["is_exemplo"]]
+    if not comps:
+        client.send_text(admin_chat_id, "Nenhum produto cadastrado para apagar.")
+        return
+    rows: list[list[dict[str, str]]] = []
+    for comp in comps[:20]:
+        label = comp["nome"][:40] + ("..." if len(comp["nome"]) > 40 else "")
+        rows.append(
+            [{"text": f"🗑 {label}", "callback_data": f"del_p:{comp['id'][:48]}"}]
+        )
+    rows.append(
+        [
+            {"text": "🎟 Gerenciar cupons", "callback_data": "menu_del_c"},
+            {"text": "❌ Fechar", "callback_data": "cancel:del"},
+        ]
+    )
+    client.send_text(
+        admin_chat_id,
+        "🗑 <b>Escolha o produto que deseja excluir:</b>",
+        reply_markup={"inline_keyboard": rows},
+    )
+
+
+def _send_delete_coupons_menu(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    db_path: Path,
+) -> None:
+    cupons = listar_cupons(apenas_ativos=True, db_path=db_path)
+    if not cupons:
+        client.send_text(admin_chat_id, "Nenhum cupom ativo para desativar.")
+        return
+    rows: list[list[dict[str, str]]] = []
+    for cp in cupons[:20]:
+        desc = f" ({cp['desconto_texto']})" if cp.get("desconto_texto") else ""
+        rows.append(
+            [
+                {
+                    "text": f"🗑 {cp['marketplace']} • {cp['codigo']}{desc}"[:56],
+                    "callback_data": f"del_c:{cp['id']}",
+                }
+            ]
+        )
+    rows.append(
+        [
+            {"text": "🧹 Desativar todos", "callback_data": "del_c_all"},
+            {"text": "❌ Fechar", "callback_data": "cancel:del"},
+        ]
+    )
+    client.send_text(
+        admin_chat_id,
+        "🎟 <b>Toque em um cupom para desativar:</b>",
+        reply_markup={"inline_keyboard": rows},
+    )
+
+
 def _send_product_preview(
     client: TelegramBotClient,
     admin_chat_id: int,
@@ -383,13 +448,19 @@ def _send_product_preview(
             [
                 {
                     "text": f"🚀 Publicar no {BRAND_HANDLE}",
-                    "callback_data": f"pub:{produto_id}",
+                    "callback_data": f"pub:{produto_id[:55]}",
                 },
                 {
                     "text": "❌ Cancelar",
-                    "callback_data": f"cancel:{produto_id}",
+                    "callback_data": f"cancel:{produto_id[:50]}",
                 },
-            ]
+            ],
+            [
+                {
+                    "text": "🗑 Excluir produto",
+                    "callback_data": f"del_p:{produto_id[:48]}",
+                }
+            ],
         ]
     }
     res_hdr = client.send_text(
@@ -629,8 +700,10 @@ def _handle_admin_message(
             "/cancelar — cancela a montagem atual\n"
             "/cupons — lista cupons ativos\n"
             "/postar_cupons [ml|shopee|magalu] — prévia para postar cupons no canal\n"
+            "/apagar_cupons — desativa cupons em 1 toque\n"
             "/produtos — lista comparativos e Scores\n"
-            "/atualizar — atualiza preços ao vivo dos links ML\n"
+            "/apagar — escolhe e exclui um produto em 2 toques\n"
+            "/atualizar — atualiza preços ao vivo dos links ML e Shopee\n"
             "/shopee &lt;busca&gt; — busca ofertas na Shopee API com link pronto\n"
             "/ciclo — roda atualização completa de preços + site\n"
             "/publicar &lt;slug&gt; — envia prévia de um produto salvo\n"
@@ -655,7 +728,15 @@ def _handle_admin_message(
             desc = f" — {html.escape(c['desconto_texto'])}" if c.get("desconto_texto") else ""
             val = f" (até {html.escape(c['validade'])})" if c.get("validade") else ""
             lines.append(f"• <b>{html.escape(c['marketplace'])}</b>: <code>{html.escape(c['codigo'])}</code>{desc}{val}")
-        client.send_text(chat_id, "\n".join(lines))
+        client.send_text(
+            chat_id,
+            "\n".join(lines),
+            reply_markup={
+                "inline_keyboard": [
+                    [{"text": "🗑 Desativar cupons", "callback_data": "menu_del_c"}]
+                ]
+            },
+        )
         return
 
     if low.startswith("/postar_cupons"):
@@ -699,7 +780,23 @@ def _handle_admin_message(
             lines.append(
                 f"• <code>{html.escape(comp['id'])}</code> — {best_txt} | Score <b>{sc['score']}/100</b>"
             )
-        client.send_text(chat_id, "\n".join(lines))
+        client.send_text(
+            chat_id,
+            "\n".join(lines),
+            reply_markup={
+                "inline_keyboard": [
+                    [{"text": "🗑 Apagar algum produto", "callback_data": "menu_del_p"}]
+                ]
+            },
+        )
+        return
+
+    if low.startswith("/apagar_cupons") or low.startswith("/deletar_cupons"):
+        _send_delete_coupons_menu(client, chat_id, db_path)
+        return
+
+    if low.startswith("/apagar") or low.startswith("/deletar") or low.startswith("/remover"):
+        _send_delete_products_menu(client, chat_id, db_path)
         return
 
     if low.startswith("/atualizar"):
@@ -911,6 +1008,92 @@ def _handle_callback(
     msg = cb.get("message") or {}
     chat_id = int(msg["chat"]["id"])
     message_id = int(msg["message_id"])
+
+    if data == "menu_del_p":
+        client.answer_callback(cb_id)
+        _send_delete_products_menu(client, chat_id, db_path)
+        return
+
+    if data == "menu_del_c":
+        client.answer_callback(cb_id)
+        _send_delete_coupons_menu(client, chat_id, db_path)
+        return
+
+    if data.startswith("del_p:"):
+        pid = data.split(":", 1)[1]
+        comps = listar_comparativos(produto_id=pid, db_path=db_path)
+        nome = comps[0]["nome"] if comps else pid
+        client.answer_callback(cb_id)
+        client.send_text(
+            chat_id,
+            f"⚠️ Confirmar exclusão de <b>{html.escape(nome)}</b> (<code>{html.escape(pid)}</code>)?",
+            reply_markup={
+                "inline_keyboard": [
+                    [
+                        {"text": "✅ Sim, excluir", "callback_data": f"del_p_ok:{pid[:48]}"},
+                        {"text": "❌ Cancelar", "callback_data": "cancel:del"},
+                    ]
+                ]
+            },
+        )
+        return
+
+    if data.startswith("del_p_ok:"):
+        pid = data.split(":", 1)[1]
+        removed = remover_produto(pid, db_path=db_path)
+        client.clear_buttons(chat_id, message_id)
+        if removed:
+            shutil.rmtree(output_dir / pid, ignore_errors=True)
+            build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+            client.answer_callback(cb_id, "Produto excluído!")
+            client.send_text(
+                chat_id,
+                f"🗑 Produto <code>{html.escape(pid)}</code> excluído.\n💡 Rode /ciclo (ou <code>run-cycle --push</code>) quando quiser atualizar o site público.",
+            )
+        else:
+            client.answer_callback(cb_id, "Produto não encontrado.")
+        return
+
+    if data.startswith("del_c:"):
+        raw_cid = data.split(":", 1)[1]
+        try:
+            cid = int(raw_cid)
+        except ValueError:
+            client.answer_callback(cb_id, "Cupom inválido.")
+            return
+        ok = desativar_cupom_por_id(cid, db_path=db_path)
+        client.clear_buttons(chat_id, message_id)
+        if ok:
+            build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+            client.answer_callback(cb_id, "Cupom desativado!")
+            client.send_text(chat_id, "✅ Cupom desativado e removido do site local.")
+        else:
+            client.answer_callback(cb_id, "Cupom já estava inativo.")
+        return
+
+    if data == "del_c_all":
+        client.answer_callback(cb_id)
+        client.send_text(
+            chat_id,
+            "⚠️ Desativar <b>TODOS</b> os cupons ativos agora?",
+            reply_markup={
+                "inline_keyboard": [
+                    [
+                        {"text": "✅ Sim, desativar todos", "callback_data": "del_c_all_ok"},
+                        {"text": "❌ Cancelar", "callback_data": "cancel:del"},
+                    ]
+                ]
+            },
+        )
+        return
+
+    if data == "del_c_all_ok":
+        count = desativar_todos_cupons(db_path=db_path)
+        client.clear_buttons(chat_id, message_id)
+        build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+        client.answer_callback(cb_id, f"{count} desativado(s)!")
+        client.send_text(chat_id, f"🧹 <b>{count}</b> cupom(ns) desativado(s).")
+        return
 
     if data.startswith("skip_sh:"):
         client.clear_buttons(chat_id, message_id)

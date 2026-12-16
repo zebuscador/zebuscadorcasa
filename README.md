@@ -58,7 +58,7 @@ Ligue o bot no terminal da pasta do projeto (recomendado no Windows sem alterar 
 No chat privado do `@zebuscadorcasabot` (travado pelo `TELEGRAM_ADMIN_USER_ID` do `.env`):
 - **Encaminhe ou cole mensagens de cupom** (ML, Shopee, WhatsApp Magalu) → salva automaticamente no SQLite.
 - **Envie links juntos ou 1 por vez:** cole todas as lojas na mesma mensagem, ou use `/novo [categoria]` para mandar uma loja por vez e `/fechar` ao terminar, ou **Responda (Reply)** à prévia de um produto já salvo com outro link para juntar tudo no mesmo comparativo. Ao enviar um link do Mercado Livre ou Magalu sem Shopee, o bot já busca opções correspondentes na **Shopee Open API** para adicionar com **1 clique**.
-- **Comandos no chat:** `/ajuda`, `/novo`, `/fechar`, `/cancelar`, `/cupons`, `/postar_cupons [ml|shopee|magalu]`, `/produtos`, `/atualizar`, `/shopee <busca>`, `/ciclo`, `/publicar <slug>`, `/meu_id`.
+- **Comandos no chat:** `/ajuda`, `/novo`, `/fechar`, `/cancelar`, `/cupons`, `/postar_cupons [ml|shopee|magalu]`, `/apagar_cupons`, `/produtos`, `/apagar`, `/atualizar`, `/shopee <busca>`, `/ciclo`, `/publicar <slug>`, `/meu_id`.
 
 ### 2. Comandos Principais da CLI
 

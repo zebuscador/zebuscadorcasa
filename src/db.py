@@ -527,6 +527,28 @@ def desativar_cupom(
         return int(cur.rowcount)
 
 
+def desativar_cupom_por_id(cupom_id: int, db_path: Path = DB_PATH) -> bool:
+    """Marca um cupom específico como inativo pelo ID."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        cur = conn.execute(
+            "UPDATE cupons SET ativo = 0, atualizado_em = ? WHERE id = ? AND ativo = 1",
+            (_now_iso(), int(cupom_id)),
+        )
+        return cur.rowcount > 0
+
+
+def desativar_todos_cupons(db_path: Path = DB_PATH) -> int:
+    """Desativa todos os cupons ativos e retorna quantos foram desativados."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        cur = conn.execute(
+            "UPDATE cupons SET ativo = 0, atualizado_em = ? WHERE ativo = 1",
+            (_now_iso(),),
+        )
+        return int(cur.rowcount)
+
+
 def get_bot_state(
     chave: str, default: str | None = None, db_path: Path = DB_PATH
 ) -> str | None:
