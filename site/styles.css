@@ -644,20 +644,22 @@ main {
   gap: 0.65rem;
 }
 
-.faq-section details {
+.faq-item {
   background-color: var(--superficie);
   border: 1.5px solid var(--borda);
   border-radius: 14px;
   padding: 0.9rem 1.1rem;
 }
 
-.faq-section summary {
+.faq-item h3 {
+  margin: 0;
+  font-size: 1rem;
   font-weight: 700;
-  cursor: pointer;
+  color: var(--carvao);
 }
 
-.faq-section details p {
-  margin: 0.65rem 0 0;
+.faq-item p {
+  margin: 0.55rem 0 0;
   color: var(--cinza);
 }
 
