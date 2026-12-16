@@ -698,6 +698,59 @@ def desativar_todas_campanhas(db_path: Path = DB_PATH) -> int:
         return int(cur.rowcount)
 
 
+def atualizar_campanha(
+    campanha_id: int,
+    titulo: str | None = None,
+    desconto_texto: str | None = None,
+    descricao: str | None = None,
+    cupom: str | None = None,
+    validade: str | None = None,
+    link_afiliado: str | None = None,
+    marketplace: str | None = None,
+    db_path: Path = DB_PATH,
+) -> bool:
+    """Atualiza os campos informados de uma campanha existente."""
+    init_db(db_path)
+    updates: list[str] = []
+    params: list[Any] = []
+
+    if titulo is not None:
+        updates.append("titulo = ?")
+        params.append(titulo.strip())
+    if desconto_texto is not None:
+        updates.append("desconto_texto = ?")
+        params.append(desconto_texto.strip() or None)
+    if descricao is not None:
+        updates.append("descricao = ?")
+        params.append(descricao.strip() or None)
+    if cupom is not None:
+        updates.append("cupom = ?")
+        params.append(cupom.strip().upper() or None)
+    if validade is not None:
+        updates.append("validade = ?")
+        params.append(validade.strip() or None)
+    if link_afiliado is not None:
+        updates.append("link_afiliado = ?")
+        params.append(link_afiliado.strip())
+    if marketplace is not None:
+        updates.append("marketplace = ?")
+        params.append(marketplace.strip())
+
+    if not updates:
+        return False
+
+    updates.append("atualizado_em = ?")
+    params.append(_now_iso())
+    params.append(int(campanha_id))
+
+    with get_connection(db_path) as conn:
+        cur = conn.execute(
+            f"UPDATE campanhas SET {', '.join(updates)} WHERE id = ?",
+            tuple(params),
+        )
+        return cur.rowcount > 0
+
+
 def get_bot_state(
     chave: str, default: str | None = None, db_path: Path = DB_PATH
 ) -> str | None:

@@ -481,6 +481,8 @@ main {
 .campaign-desc {
   margin: 0;
   font-size: 0.9rem;
+  line-height: 1.45;
+  white-space: pre-line;
   color: var(--cinza);
 }
 

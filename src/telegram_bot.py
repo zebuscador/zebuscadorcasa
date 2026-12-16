@@ -17,12 +17,14 @@ from src.card_gen import generate_cards_for_product
 from src.config import BRAND_HANDLE, BRAND_NAME, DB_PATH, OUTPUT_DIR, SITE_DATA_DIR, load_env
 from src.content_gen import format_brl, generate_content_for_product
 from src.coupon_parser import (
+    parse_campaign_edit_payload,
     parse_forwarded_campaign_message,
     parse_forwarded_coupons,
     parse_quick_offer_message,
     parse_store_campaign_message,
 )
 from src.db import (
+    atualizar_campanha,
     atualizar_link_cupom,
     criar_campanha,
     desativar_campanha_por_id,
@@ -497,10 +499,50 @@ def _send_delete_campaigns_menu(
     )
 
 
+def _record_campaign_preview(
+    message_id: int | None, campanha_id: int, db_path: Path
+) -> None:
+    if not message_id:
+        return
+    raw = get_bot_state("campaign_preview_map", default="{}", db_path=db_path) or "{}"
+    try:
+        mapping = json.loads(raw)
+        if not isinstance(mapping, dict):
+            mapping = {}
+    except ValueError:
+        mapping = {}
+    mapping[str(message_id)] = int(campanha_id)
+    if len(mapping) > 50:
+        keys = list(mapping.keys())[-50:]
+        mapping = {k: mapping[k] for k in keys}
+    set_bot_state("campaign_preview_map", json.dumps(mapping), db_path=db_path)
+
+
+def _resolve_replied_campaign_id(msg: dict[str, Any], db_path: Path) -> int | None:
+    reply = msg.get("reply_to_message")
+    if not isinstance(reply, dict):
+        return None
+    reply_mid = reply.get("message_id")
+    if reply_mid is None:
+        return None
+    raw = get_bot_state("campaign_preview_map", default="{}", db_path=db_path) or "{}"
+    try:
+        mapping = json.loads(raw)
+    except ValueError:
+        return None
+    if isinstance(mapping, dict) and str(reply_mid) in mapping:
+        try:
+            return int(mapping[str(reply_mid)])
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
 def _send_campaign_preview(
     client: TelegramBotClient,
     admin_chat_id: int,
     camp: dict[str, Any],
+    db_path: Path = DB_PATH,
 ) -> None:
     cid = int(camp["id"])
     body = _format_campaign_post(camp)
@@ -513,12 +555,87 @@ def _send_campaign_preview(
             ],
         ]
     }
-    client.send_text(
+    res = client.send_text(
         admin_chat_id,
-        body + "\n\n🌐 <i>Já salva no site local. Envie /subir_site para publicar no site.</i>",
+        (
+            body
+            + f"\n\n🆔 Campanha <code>#{cid}</code> • 🌐 <i>Já salva no site local (use /subir_site para publicar).</i>\n"
+            "💡 <i>Responda (Reply) a esta prévia para alterar o texto, título ou desconto.</i>"
+        ),
         reply_markup=keyboard,
         disable_preview=True,
     )
+    _record_campaign_preview((res.get("result") or {}).get("message_id"), cid, db_path)
+
+
+def _apply_campaign_edit(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    cid: int,
+    raw_edit_text: str,
+    db_path: Path,
+    site_data_dir: Path,
+) -> None:
+    camp = obter_campanha(cid, db_path=db_path)
+    if not camp:
+        client.send_text(admin_chat_id, f"Campanha <code>#{cid}</code> não encontrada.")
+        return
+
+    parsed = parse_campaign_edit_payload(raw_edit_text)
+    if not any(parsed[k] is not None for k in parsed):
+        client.send_text(
+            admin_chat_id,
+            (
+                "⚠️ Nada para alterar. Envie o novo texto direto ou com rótulos:\n"
+                "<code>Texto: ...\nTítulo: ...\nDesconto: ...</code>"
+            ),
+        )
+        return
+
+    link_final = parsed.get("link")
+    mkt_final: str | None = None
+    if link_final:
+        if is_shopee_api_configured() and any(
+            k in link_final.lower() for k in ("shopee", "shope.ee", "shp.ee", "bit.ly")
+        ):
+            conv = convert_shopee_url_to_affiliate(link_final)
+            if conv:
+                link_final = conv
+                mkt_final = "Shopee"
+
+        inferred_mkt = detect_marketplace(link_final)
+        mkt_check = mkt_final or inferred_mkt or (
+            camp.get("marketplace") if camp.get("marketplace") != "Loja" else None
+        )
+        is_aff, reason = classify_affiliate_link(link_final, mkt_check)
+        if not is_aff:
+            client.send_text(
+                admin_chat_id,
+                f"⚠️ <b>Link bloqueado ({html.escape(reason)}).</b> Nenhuma alteração aplicada.",
+            )
+            return
+        mkt_final = mkt_final or inferred_mkt
+
+    ok = atualizar_campanha(
+        campanha_id=cid,
+        titulo=parsed.get("titulo"),
+        desconto_texto=parsed.get("desconto_texto"),
+        descricao=parsed.get("descricao"),
+        cupom=parsed.get("cupom"),
+        validade=parsed.get("validade"),
+        link_afiliado=link_final,
+        marketplace=mkt_final,
+        db_path=db_path,
+    )
+    if not ok:
+        client.send_text(admin_chat_id, f"Não foi possível atualizar a campanha <code>#{cid}</code>.")
+        return
+
+    build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+    updated = obter_campanha(cid, db_path=db_path)
+    client.send_text(admin_chat_id, f"✅ Campanha <code>#{cid}</code> atualizada!")
+    if updated:
+        _send_campaign_preview(client, admin_chat_id, updated, db_path=db_path)
 
 
 def _load_pending_campaigns(db_path: Path) -> dict[str, Any]:
@@ -615,7 +732,7 @@ def _handle_forwarded_campaign(
                     admin_chat_id,
                     "✅ <b>Anúncio Shopee detectado e link convertido automaticamente!</b>",
                 )
-            _send_campaign_preview(client, admin_chat_id, camp)
+            _send_campaign_preview(client, admin_chat_id, camp, db_path=db_path)
         return
 
     lines = [
@@ -939,7 +1056,7 @@ def _handle_admin_message(
             "<b>Comandos principais:</b>\n"
             "/novo [categoria] • /fechar • /cancelar — cadastrar produto 1 loja por vez\n"
             "/loja ... — cadastrar vitrine ou loja inteira em oferta\n"
-            "/lojas • /apagar_lojas — listar ou remover campanhas de loja\n"
+            "/lojas • /editar_loja • /apagar_lojas — gerenciar campanhas de loja\n"
             "/cupons • /postar_cupons [loja] • /apagar_cupons — gerenciar cupons\n"
             "/link_cupom CODIGO URL — vincular seu link afiliado a um cupom\n"
             "/produtos • /apagar • /publicar &lt;slug&gt; — produtos salvos\n"
@@ -1250,8 +1367,9 @@ def _handle_admin_message(
             desc = f" — {html.escape(c['desconto_texto'])}" if c.get("desconto_texto") else ""
             cup = f" | Cupom: <code>{html.escape(c['cupom'])}</code>" if c.get("cupom") else ""
             lines.append(
-                f"• <b>{html.escape(c['marketplace'])}</b>: {html.escape(c['titulo'])}{desc}{cup}"
+                f"• <code>#{c['id']}</code> • <b>{html.escape(c['marketplace'])}</b>: {html.escape(c['titulo'])}{desc}{cup}"
             )
+        lines.append("\n💡 Para editar: <code>/editar_loja ID | Texto: ...</code> (ou responda à prévia).")
         client.send_text(
             chat_id,
             "\n".join(lines),
@@ -1261,6 +1379,50 @@ def _handle_admin_message(
                 ]
             },
         )
+        return
+
+    if re.match(r"^/(?:editar_loja|editar_campanha)\b", low):
+        body = re.sub(r"^/(?:editar_loja|editar_campanha)(?:@\w+)?\b", "", text, flags=re.IGNORECASE).strip()
+        if not body:
+            camps = listar_campanhas(apenas_ativos=True, db_path=db_path)
+            if not camps:
+                client.send_text(chat_id, "Nenhuma campanha ativa para editar.")
+                return
+            lines = ["✏️ <b>Editar campanha de loja</b>", ""]
+            for c in camps[:10]:
+                lines.append(f"• <code>#{c['id']}</code> — {html.escape(c['titulo'])}")
+            lines.extend(
+                [
+                    "",
+                    "<b>Como usar:</b>",
+                    "<code>/editar_loja 2 | Texto: Novo texto aqui...</code>",
+                    "ou com vários campos:",
+                    "<code>/editar_loja 2\nTítulo: Loja Oficial WAP\nDesconto: Até 40% OFF\nTexto: Linha 1\nLinha 2</code>",
+                ]
+            )
+            client.send_text(chat_id, "\n".join(lines))
+            return
+
+        m_id = re.match(r"^#?(\d+)\s*(?:\||:|\r?\n|\s)\s*(.+)$", body, re.DOTALL)
+        if m_id:
+            target_cid = int(m_id.group(1))
+            edit_body = m_id.group(2).strip()
+        else:
+            camps = listar_campanhas(apenas_ativos=True, db_path=db_path)
+            if len(camps) == 1:
+                target_cid = int(camps[0]["id"])
+                edit_body = body
+            elif not camps:
+                client.send_text(chat_id, "Nenhuma campanha ativa encontrada.")
+                return
+            else:
+                client.send_text(
+                    chat_id,
+                    "⚠️ Há mais de uma campanha ativa. Informe o ID, ex.: <code>/editar_loja 2 | Texto: ...</code> (veja os IDs em /lojas).",
+                )
+                return
+
+        _apply_campaign_edit(client, chat_id, target_cid, edit_body, db_path, site_data_dir)
         return
 
     if re.match(r"^/(?:loja|campanha)\b", low):
@@ -1315,7 +1477,7 @@ def _handle_admin_message(
         build_site_data(db_path=db_path, site_data_dir=site_data_dir)
         camp = obter_campanha(cid, db_path=db_path)
         if camp:
-            _send_campaign_preview(client, chat_id, camp)
+            _send_campaign_preview(client, chat_id, camp, db_path=db_path)
         return
 
     if low.startswith("/novo"):
@@ -1401,8 +1563,13 @@ def _handle_admin_message(
             build_site_data(db_path=db_path, site_data_dir=site_data_dir)
             camp = obter_campanha(cid, db_path=db_path)
             if camp:
-                _send_campaign_preview(client, chat_id, camp)
+                _send_campaign_preview(client, chat_id, camp, db_path=db_path)
             return
+
+    replied_camp_id = _resolve_replied_campaign_id(msg, db_path)
+    if replied_camp_id is not None:
+        _apply_campaign_edit(client, chat_id, replied_camp_id, text, db_path, site_data_dir)
+        return
 
     replied_pid = _resolve_replied_produto_id(msg, db_path)
     quick = parse_quick_offer_message(text)

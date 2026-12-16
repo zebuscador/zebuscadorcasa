@@ -481,41 +481,38 @@ def parse_forwarded_campaign_message(
     for raw_ln in text.splitlines():
         ln = re.sub(r"https?://\S+", "", raw_ln).strip()
         ln = _AFFILIATE_CHANNEL_FLUFF_RE.sub("", ln)
-        ln = re.sub(r"\s{2,}", " ", ln).strip(" :-•🔗👉✨🎄🎁🔥")
-        ln = _strip_edge_emojis(ln)
+        ln = re.sub(r"^[\s:\-•🔗👉]+", "", ln)
+        ln = re.sub(r"[\s:;\-]+$", "", ln)
+        ln = re.sub(r"\s{2,}", " ", ln).strip()
         if ln and len(ln) >= 4:
             cleaned_lines.append(ln)
 
     if not titulo:
         for ln in cleaned_lines:
             if _CAMPAIGN_SIGNAL_RE.search(ln):
-                titulo = ln[:68].rstrip(" ,;:-")
+                titulo = _strip_edge_emojis(ln)[:68].rstrip(" ,;:-")
                 break
         if not titulo and cleaned_lines:
-            titulo = cleaned_lines[0][:68].rstrip(" ,;:-")
+            titulo = _strip_edge_emojis(cleaned_lines[0])[:68].rstrip(" ,;:-")
 
     if not titulo:
         titulo = "Campanha em oferta"
 
-    # Descrição limpa priorizando linhas descritivas de produtos/condições
-    desc_candidates: list[str] = []
+    desc_lines: list[str] = []
     for ln in cleaned_lines:
-        if ln.lower() == titulo.lower():
+        if _strip_edge_emojis(ln).lower() == titulo.lower():
             continue
-        if re.search(r"^(?:tem|inclui|com|sele[cç][aã]o|aproveite|produtos)\b", ln, re.IGNORECASE):
-            desc_candidates.append(ln)
-    if not desc_candidates:
-        for ln in cleaned_lines:
-            if ln.lower() != titulo.lower() and not (desconto_texto and ln.lower() == desconto_texto.lower()):
-                desc_candidates.append(ln)
-                if len(desc_candidates) >= 2:
-                    break
+        if desconto_texto and ln.lower() == desconto_texto.lower():
+            continue
+        if re.search(r"^v[aá]lido\s+(?:at[eé]|somente\s+em)\b", ln, re.IGNORECASE):
+            continue
+        if not re.search(r"[.!?🎄🎁✨🔥🚀🛒]$", ln) and re.search(r"[A-Za-zÀ-ú0-9]$", ln):
+            ln = ln + "."
+        desc_lines.append(ln)
 
-    descricao = " • ".join(desc_candidates) if desc_candidates else None
-    if descricao:
-        descricao = re.sub(r"[\s:;,-]+$", "", descricao).strip()
-        if len(descricao) > 180:
-            descricao = descricao[:177].rsplit(" ", 1)[0].rstrip(" ,;:-") + "..."
+    descricao = "\n".join(desc_lines) if desc_lines else None
+    if descricao and len(descricao) > 420:
+        descricao = descricao[:417].rsplit(" ", 1)[0].rstrip(" ,;:-") + "..."
 
     mkt = detect_marketplace_from_text(text, origem=origem)
     if mkt == "Outros":
@@ -529,3 +526,66 @@ def parse_forwarded_campaign_message(
         "link": link,
         "marketplace": mkt,
     }
+
+
+_EDIT_FIELD_RE = re.compile(
+    r"^(t[ií]tulo|titulo|desconto|texto|descri[cç][aã]o|descricao|cupom|c[oó]digo|validade|link)\s*:\s*(.*)$",
+    re.IGNORECASE,
+)
+
+
+def parse_campaign_edit_payload(text: str) -> dict[str, Any]:
+    """Interpreta mensagem de edição de campanha (campos rotulados, URL ou texto livre)."""
+    raw = (text or "").strip()
+    result: dict[str, Any] = {
+        "titulo": None,
+        "desconto_texto": None,
+        "descricao": None,
+        "cupom": None,
+        "validade": None,
+        "link": None,
+    }
+    if not raw:
+        return result
+
+    if re.fullmatch(r"https?://\S+", raw):
+        result["link"] = raw.rstrip(".,;)>]")
+        return result
+
+    has_labels = any(_EDIT_FIELD_RE.match(ln.strip()) for ln in raw.splitlines() if ln.strip())
+    if not has_labels:
+        result["descricao"] = raw
+        return result
+
+    current_key: str | None = None
+    multiline_desc: list[str] = []
+
+    for raw_ln in raw.splitlines():
+        ln = raw_ln.strip()
+        m = _EDIT_FIELD_RE.match(ln)
+        if m:
+            raw_key = m.group(1).lower()
+            val = m.group(2).strip()
+            current_key = raw_key
+            if raw_key in {"título", "titulo"}:
+                result["titulo"] = val or None
+            elif raw_key == "desconto":
+                result["desconto_texto"] = val or None
+            elif raw_key in {"texto", "descrição", "descricão", "descriçao", "descricao"}:
+                if val:
+                    multiline_desc.append(val)
+            elif raw_key in {"cupom", "código", "codigo"}:
+                result["cupom"] = val.upper() if val else ""
+            elif raw_key == "validade":
+                result["validade"] = val
+            elif raw_key == "link":
+                m_u = re.search(r"https?://\S+", val)
+                if m_u:
+                    result["link"] = m_u.group(0).rstrip(".,;)>]")
+        elif current_key in {"texto", "descrição", "descricão", "descriçao", "descricao"} and ln:
+            multiline_desc.append(ln)
+
+    if multiline_desc:
+        result["descricao"] = "\n".join(multiline_desc)
+
+    return result
