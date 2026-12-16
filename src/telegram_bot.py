@@ -1112,7 +1112,11 @@ def _handle_admin_message(
         _send_delete_coupons_menu(client, chat_id, db_path)
         return
 
-    if low.startswith("/apagar") or low.startswith("/deletar") or low.startswith("/remover"):
+    if re.match(r"^/(?:apagar_lojas|deletar_lojas|remover_lojas)\b", low):
+        _send_delete_campaigns_menu(client, chat_id, db_path)
+        return
+
+    if re.match(r"^/(?:apagar|deletar|remover)(?:@\w+)?(?:\s|$)", low):
         _send_delete_products_menu(client, chat_id, db_path)
         return
 
@@ -1257,10 +1261,6 @@ def _handle_admin_message(
                 ]
             },
         )
-        return
-
-    if re.match(r"^/(?:apagar_lojas|deletar_lojas)\b", low):
-        _send_delete_campaigns_menu(client, chat_id, db_path)
         return
 
     if re.match(r"^/(?:loja|campanha)\b", low):
