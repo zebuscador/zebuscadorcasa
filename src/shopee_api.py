@@ -153,10 +153,17 @@ def search_shopee_offers(
 
 def get_shopee_product_by_id(item_id: int | str) -> dict[str, Any] | None:
     """Consulta um item específico da Shopee pelo itemId."""
-    query = """
-    query ProductById($itemId: Int64) {
-      productOfferV2(itemId: $itemId, page: 1, limit: 1) {
-        nodes {
+    try:
+        numeric_id = int(str(item_id).strip())
+    except ValueError:
+        return None
+    if numeric_id <= 0:
+        return None
+
+    query = f"""
+    {{
+      productOfferV2(itemId: {numeric_id}, page: 1, limit: 1) {{
+        nodes {{
           itemId
           shopId
           shopName
@@ -170,15 +177,11 @@ def get_shopee_product_by_id(item_id: int | str) -> dict[str, Any] | None:
           imageUrl
           productLink
           offerLink
-        }
-      }
-    }
+        }}
+      }}
+    }}
     """
-    try:
-        numeric_id = int(str(item_id).strip())
-    except ValueError:
-        return None
-    data = _graphql_request(query, variables={"itemId": numeric_id})
+    data = _graphql_request(query)
     nodes = ((data.get("productOfferV2") or {}).get("nodes")) or []
     if not nodes:
         return None
