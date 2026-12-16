@@ -17,6 +17,7 @@ from src.card_gen import generate_cards_for_product
 from src.config import BRAND_HANDLE, BRAND_NAME, DB_PATH, OUTPUT_DIR, SITE_DATA_DIR, load_env
 from src.content_gen import format_brl, generate_content_for_product
 from src.coupon_parser import (
+    parse_forwarded_campaign_message,
     parse_forwarded_coupons,
     parse_quick_offer_message,
     parse_store_campaign_message,
@@ -42,7 +43,9 @@ from src.db import (
 )
 from src.link_extractor import (
     classify_affiliate_link,
+    detect_marketplace,
     extract_link_metadata,
+    resolve_url_hops,
     slugify,
 )
 from src.price_updater import refresh_monitored_prices
@@ -518,6 +521,149 @@ def _send_campaign_preview(
     )
 
 
+def _load_pending_campaigns(db_path: Path) -> dict[str, Any]:
+    raw = get_bot_state("pending_campaigns", default="{}", db_path=db_path) or "{}"
+    try:
+        mapping = json.loads(raw)
+        return mapping if isinstance(mapping, dict) else {}
+    except ValueError:
+        return {}
+
+
+def _save_pending_campaign(
+    message_id: int | None, data: dict[str, Any], db_path: Path
+) -> None:
+    if not message_id:
+        return
+    mapping = _load_pending_campaigns(db_path)
+    mapping[str(message_id)] = data
+    if len(mapping) > 20:
+        keys = list(mapping.keys())[-20:]
+        mapping = {k: mapping[k] for k in keys}
+    set_bot_state("pending_campaigns", json.dumps(mapping, ensure_ascii=False), db_path=db_path)
+
+
+def _resolve_replied_pending_campaign(
+    msg: dict[str, Any], db_path: Path
+) -> tuple[str, dict[str, Any]] | None:
+    reply = msg.get("reply_to_message")
+    if not isinstance(reply, dict):
+        return None
+    reply_mid = reply.get("message_id")
+    if reply_mid is None:
+        return None
+    mapping = _load_pending_campaigns(db_path)
+    item = mapping.get(str(reply_mid))
+    if isinstance(item, dict):
+        return str(reply_mid), item
+    return None
+
+
+def _delete_pending_campaign(reply_mid: str, db_path: Path) -> None:
+    mapping = _load_pending_campaigns(db_path)
+    if reply_mid in mapping:
+        mapping.pop(reply_mid, None)
+        set_bot_state("pending_campaigns", json.dumps(mapping, ensure_ascii=False), db_path=db_path)
+
+
+def _handle_forwarded_campaign(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    camp_data: dict[str, Any],
+    db_path: Path,
+    site_data_dir: Path,
+) -> None:
+    raw_link = str(camp_data["link"])
+    link_final = raw_link
+    mkt = camp_data.get("marketplace")
+    shopee_converted = False
+
+    if is_shopee_api_configured() and (
+        mkt == "Shopee"
+        or any(k in raw_link.lower() for k in ("shopee", "shope.ee", "shp.ee", "bit.ly"))
+    ):
+        conv = convert_shopee_url_to_affiliate(raw_link)
+        if conv:
+            link_final = conv
+            mkt = "Shopee"
+            shopee_converted = True
+
+    if not mkt:
+        try:
+            resolved = resolve_url_hops(link_final, max_hops=2, timeout=6)
+            mkt = detect_marketplace(resolved) or detect_marketplace(link_final)
+        except Exception:
+            mkt = detect_marketplace(link_final)
+    mkt_final = mkt or "Loja"
+
+    is_aff, _ = classify_affiliate_link(link_final, mkt_final if mkt_final != "Loja" else None)
+    if is_aff:
+        cid = criar_campanha(
+            marketplace=mkt_final,
+            titulo=str(camp_data["titulo"]),
+            link_afiliado=link_final,
+            desconto_texto=camp_data.get("desconto_texto"),
+            descricao=camp_data.get("descricao"),
+            validade=camp_data.get("validade"),
+            db_path=db_path,
+        )
+        build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+        camp = obter_campanha(cid, db_path=db_path)
+        if camp:
+            if shopee_converted:
+                client.send_text(
+                    admin_chat_id,
+                    "✅ <b>Anúncio Shopee detectado e link convertido automaticamente!</b>",
+                )
+            _send_campaign_preview(client, admin_chat_id, camp)
+        return
+
+    lines = [
+        "🏪 <b>Promoção de loja detectada!</b>",
+        f"• <b>Título:</b> {html.escape(str(camp_data['titulo']))}",
+        f"• <b>Loja:</b> {html.escape(mkt_final)}",
+    ]
+    if camp_data.get("desconto_texto"):
+        lines.append(f"• <b>Desconto:</b> {html.escape(str(camp_data['desconto_texto']))}")
+    if camp_data.get("descricao"):
+        lines.append(f"• <b>Resumo:</b> {html.escape(str(camp_data['descricao']))}")
+    if camp_data.get("validade"):
+        lines.append(f"• <b>Validade:</b> {html.escape(str(camp_data['validade']))}")
+
+    lines.extend(
+        [
+            "",
+            "⚠️ O link do anúncio é genérico e <b>não gera comissão</b>:",
+            f"1) Abra logado: {html.escape(raw_link)}",
+            "2) Gere seu <code>meli.la/...</code> na barra de afiliados",
+            "3) <b>Responda (Reply) a esta mensagem</b> colando apenas o seu <code>https://meli.la/...</code>!",
+        ]
+    )
+
+    res = client.send_text(
+        admin_chat_id,
+        "\n".join(lines),
+        reply_markup={
+            "inline_keyboard": [
+                [{"text": "❌ Ignorar", "callback_data": "cancel:pending_camp"}]
+            ]
+        },
+        disable_preview=True,
+    )
+    msg_id = (res.get("result") or {}).get("message_id")
+    _save_pending_campaign(
+        msg_id,
+        {
+            "titulo": camp_data["titulo"],
+            "desconto_texto": camp_data.get("desconto_texto"),
+            "descricao": camp_data.get("descricao"),
+            "validade": camp_data.get("validade"),
+            "marketplace": mkt_final,
+        },
+        db_path,
+    )
+
+
 def _send_product_preview(
     client: TelegramBotClient,
     admin_chat_id: int,
@@ -810,7 +956,8 @@ def _handle_admin_message(
             "Shopee: 265,10 | No Pix | https://s.shopee.com.br/...\n"
             "Magalu: 238,01 | No Pix | https://magazineluiza.onelink.me/...</code>\n\n"
             "<b>3) Loja inteira / vitrine sem cupom:</b>\n"
-            "<code>/loja Loja Oficial WAP | Até 40% OFF em aspiradores e airfryers | https://meli.la/SEU_LINK</code>\n\n"
+            "• Só <b>encaminhe o anúncio</b> da promoção e responda com seu <code>https://meli.la/...</code>!\n"
+            "• Ou digite: <code>/loja Loja Oficial WAP | Até 40% OFF em aspiradores e airfryers | https://meli.la/SEU_LINK</code>\n\n"
             "<b>4) Vincular seu link a um cupom do ML:</b>\n"
             "Encaminhe os cupons do canal do ML e depois responda:\n"
             "<code>/link_cupom DESCONTOEXTRA https://meli.la/SEU_LINK</code>"
@@ -1201,7 +1348,62 @@ def _handle_admin_message(
             client.send_text(chat_id, "Não havia nenhuma montagem em andamento.")
         return
 
-    # Mensagem livre ou encaminhada: 1) Reply a uma prévia/rascunho; 2) Rascunho ativo (/novo); 3) Cupom vs. Links
+    # Mensagem livre ou encaminhada: 1) Reply a anúncio de loja pendente; 2) Reply a produto; 3) Rascunho ativo (/novo); 4) Cupom vs. Campanha vs. Produto
+    pending_camp = _resolve_replied_pending_campaign(msg, db_path)
+    if pending_camp:
+        reply_mid, camp_draft = pending_camp
+        m_url = re.search(r"https?://\S+", text)
+        if m_url:
+            url_final = m_url.group(0).rstrip(".,;)>]")
+            mkt_pending = camp_draft.get("marketplace")
+            if is_shopee_api_configured() and (
+                mkt_pending == "Shopee"
+                or any(k in url_final.lower() for k in ("shopee", "shope.ee", "shp.ee", "bit.ly"))
+            ):
+                conv = convert_shopee_url_to_affiliate(url_final)
+                if conv:
+                    url_final = conv
+                    mkt_pending = "Shopee"
+
+            inferred_mkt = detect_marketplace(url_final)
+            mkt_check = inferred_mkt or (mkt_pending if mkt_pending != "Loja" else None)
+            is_aff, reason = classify_affiliate_link(url_final, mkt_check)
+            if not is_aff:
+                client.send_text(
+                    chat_id,
+                    (
+                        f"⚠️ <b>Link ainda inválido ({html.escape(reason)}).</b>\n\n"
+                        "Gere seu <code>meli.la/...</code> logado no marketplace e responda novamente à mensagem anterior."
+                    ),
+                )
+                return
+
+            titulo_final = str(camp_draft.get("titulo") or "Campanha em oferta")
+            desconto_final = camp_draft.get("desconto_texto")
+            m_t = re.search(r"^(?:t[ií]tulo|titulo)\s*:\s*(.+)$", text, re.IGNORECASE | re.MULTILINE)
+            if m_t:
+                titulo_final = m_t.group(1).strip()
+            m_d = re.search(r"^desconto\s*:\s*(.+)$", text, re.IGNORECASE | re.MULTILINE)
+            if m_d:
+                desconto_final = m_d.group(1).strip()
+
+            mkt_final = inferred_mkt or mkt_pending or "Loja"
+            cid = criar_campanha(
+                marketplace=mkt_final,
+                titulo=titulo_final,
+                link_afiliado=url_final,
+                desconto_texto=desconto_final,
+                descricao=camp_draft.get("descricao"),
+                validade=camp_draft.get("validade"),
+                db_path=db_path,
+            )
+            _delete_pending_campaign(reply_mid, db_path)
+            build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+            camp = obter_campanha(cid, db_path=db_path)
+            if camp:
+                _send_campaign_preview(client, chat_id, camp)
+            return
+
     replied_pid = _resolve_replied_produto_id(msg, db_path)
     quick = parse_quick_offer_message(text)
     if replied_pid and (
@@ -1316,6 +1518,12 @@ def _handle_admin_message(
         lines.append("\nEnvie /postar_cupons para prévia ou /subir_site para publicar no site.")
         client.send_text(chat_id, "\n".join(lines), disable_preview=True)
         return
+
+    if not looks_like_product_intake:
+        fwd_camp = parse_forwarded_campaign_message(text, origem=origem)
+        if fwd_camp:
+            _handle_forwarded_campaign(client, chat_id, fwd_camp, db_path, site_data_dir)
+            return
 
     if quick["ofertas"]:
         _handle_quick_offer(client, chat_id, text, db_path, output_dir, site_data_dir)
@@ -1558,6 +1766,8 @@ def _handle_callback(
         return
 
     if data.startswith("cancel:"):
+        if data == "cancel:pending_camp":
+            _delete_pending_campaign(str(message_id), db_path)
         client.clear_buttons(chat_id, message_id)
         client.answer_callback(cb_id, "Cancelado.")
         client.send_text(chat_id, "❌ Ação cancelada.")

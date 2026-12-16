@@ -379,3 +379,153 @@ def parse_store_campaign_message(text: str) -> dict[str, Any]:
         "link": link,
         "marketplace": mkt or "Loja",
     }
+
+
+_CAMPAIGN_SIGNAL_RE = re.compile(
+    r"(?:\d{1,2}\s*%\s*off\b|at[eé]\s+\d{1,2}\s*%|produtos\s+selecionados|"
+    r"loja\s+oficial|em\s+oferta|sald[aã]o|esquenta|festival|"
+    r"recomenda[cç][oõ]es|descontos?)",
+    re.IGNORECASE,
+)
+
+_AFFILIATE_CHANNEL_FLUFF_RE = re.compile(
+    r"(?:pra|para)\s+incluir\s+nas\s+suas\s+recomenda[cç][oõ]es:?|"
+    r"nas\s+suas\s+recomenda[cç][oõ]es:?|"
+    r"aproveite\s+(?:pra|para)\s+divulgar[^.!?\n]*|"
+    r"\bcompartilhe!?\b|"
+    r"\bboas\s+vendas!?\b",
+    re.IGNORECASE,
+)
+
+
+def _strip_edge_emojis(value: str) -> str:
+    return re.sub(r"^[^\wÀ-úR$%]+|[^\wÀ-ú.%!?)]+$", "", value).strip()
+
+
+def parse_forwarded_campaign_message(
+    text: str, origem: str | None = None
+) -> dict[str, Any] | None:
+    """Detecta e extrai anúncios encaminhados de vitrine/loja sem código de cupom."""
+    if not text or not text.strip():
+        return None
+
+    m_url = re.search(r"https?://\S+", text)
+    if not m_url:
+        return None
+    link = m_url.group(0).rstrip(".,;)>]")
+
+    low = text.lower()
+    # Não interceptar cadastros estruturados de produto ou oferta rápida multi-loja
+    if re.search(r"^\s*(?:id|produto|nome|categoria|marca|destaque|notas)\s*:", text, re.IGNORECASE | re.MULTILINE):
+        return None
+    if re.search(r"(?:R\$\s*)?(?:\d{1,3}(?:\.\d{3})*,\d{2}|\d+\.\d{2})\s*\|", text):
+        return None
+    if re.search(r"^\s*(?:ml|mercado\s*livre|shopee|magalu|amazon)\s*:\s*https?://", text, re.IGNORECASE | re.MULTILINE):
+        return None
+
+    has_signal = bool(_CAMPAIGN_SIGNAL_RE.search(text))
+    is_forwarded_short = bool(
+        origem and any(h in link.lower() for h in ("bit.ly", "tinyurl.com", "cutt.ly", "t.co"))
+    )
+    if not has_signal and not is_forwarded_short:
+        return None
+
+    # Desconto (ex.: "Até 40% OFF")
+    desconto_texto: str | None = None
+    m_desc = re.search(
+        r"((?:at[eé]\s+)?(?:\d{1,2}\s*%\s*OFF\*?|R\$\s*[\d.,]+\s*(?:OFF|de\s+desconto)))",
+        text,
+        re.IGNORECASE,
+    )
+    if m_desc:
+        raw_desc = re.sub(r"\s+", " ", m_desc.group(1)).strip()
+        raw_desc = re.sub(r"^at[eé]\b", "Até", raw_desc, flags=re.IGNORECASE)
+        raw_desc = re.sub(r"\boff\b", "OFF", raw_desc, flags=re.IGNORECASE)
+        desconto_texto = raw_desc
+
+    # Validade opcional
+    validade: str | None = None
+    m_val = re.search(
+        r"v[aá]lido\s+(?:at[eé]|somente\s+em)\s+(\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?)",
+        text,
+        re.IGNORECASE,
+    )
+    if m_val:
+        validade = m_val.group(1).strip()
+
+    # Título / Marca
+    titulo: str | None = None
+    m_brand1 = re.search(
+        r"(?:loja(?:\s+oficial)?|marca|especial|festival|sele[cç][aã]o(?:\s+da|\s+do|\s+de)?)\s+"
+        r"(?:da\s+|do\s+|de\s+)?([A-ZÀ-Ú][A-Za-zÀ-ú0-9&\-]{1,24}(?:\s+[A-ZÀ-Ú][A-Za-zÀ-ú0-9&\-]{1,20})?)",
+        text,
+    )
+    if m_brand1:
+        brand = m_brand1.group(1).strip()
+        if brand.lower() not in {"oferta", "ofertas", "produtos", "natal", "fim", "ano", "casa"}:
+            titulo = f"Loja Oficial {brand}" if "loja" in m_brand1.group(0).lower() else f"Ofertas {brand}"
+
+    if not titulo:
+        m_brand2 = re.search(
+            r"(?:^|[.!?\n]\s*)(?:[Aa]\s+|[Oo]\s+)?([A-ZÀ-Ú][A-Z0-9&]{1,20}(?:\s+[A-ZÀ-Ú][A-Za-z0-9&]{1,20})?)\s+"
+            r"(?:t[aá]|est[aá]|chegou|entrou|trouxe|oferece)\s+com\b",
+            text,
+            re.MULTILINE,
+        )
+        if m_brand2:
+            brand = m_brand2.group(1).strip()
+            if brand.lower() not in {"a", "o", "ela", "ele", "loja", "casa"}:
+                titulo = f"Ofertas {brand}"
+
+    cleaned_lines: list[str] = []
+    for raw_ln in text.splitlines():
+        ln = re.sub(r"https?://\S+", "", raw_ln).strip()
+        ln = _AFFILIATE_CHANNEL_FLUFF_RE.sub("", ln)
+        ln = re.sub(r"\s{2,}", " ", ln).strip(" :-•🔗👉✨🎄🎁🔥")
+        ln = _strip_edge_emojis(ln)
+        if ln and len(ln) >= 4:
+            cleaned_lines.append(ln)
+
+    if not titulo:
+        for ln in cleaned_lines:
+            if _CAMPAIGN_SIGNAL_RE.search(ln):
+                titulo = ln[:68].rstrip(" ,;:-")
+                break
+        if not titulo and cleaned_lines:
+            titulo = cleaned_lines[0][:68].rstrip(" ,;:-")
+
+    if not titulo:
+        titulo = "Campanha em oferta"
+
+    # Descrição limpa priorizando linhas descritivas de produtos/condições
+    desc_candidates: list[str] = []
+    for ln in cleaned_lines:
+        if ln.lower() == titulo.lower():
+            continue
+        if re.search(r"^(?:tem|inclui|com|sele[cç][aã]o|aproveite|produtos)\b", ln, re.IGNORECASE):
+            desc_candidates.append(ln)
+    if not desc_candidates:
+        for ln in cleaned_lines:
+            if ln.lower() != titulo.lower() and not (desconto_texto and ln.lower() == desconto_texto.lower()):
+                desc_candidates.append(ln)
+                if len(desc_candidates) >= 2:
+                    break
+
+    descricao = " • ".join(desc_candidates) if desc_candidates else None
+    if descricao:
+        descricao = re.sub(r"[\s:;,-]+$", "", descricao).strip()
+        if len(descricao) > 180:
+            descricao = descricao[:177].rsplit(" ", 1)[0].rstrip(" ,;:-") + "..."
+
+    mkt = detect_marketplace_from_text(text, origem=origem)
+    if mkt == "Outros":
+        mkt = None
+
+    return {
+        "titulo": titulo,
+        "desconto_texto": desconto_texto,
+        "descricao": descricao,
+        "validade": validade,
+        "link": link,
+        "marketplace": mkt,
+    }
