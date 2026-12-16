@@ -29,7 +29,12 @@ from src.db import (
 from src.link_extractor import extract_link_metadata, slugify
 from src.price_updater import refresh_monitored_prices
 from src.scoring import calcular_score_comparativo
-from src.shopee_api import is_shopee_api_configured, search_shopee_offers
+from src.shopee_api import (
+    find_matching_shopee_offers,
+    generate_shopee_short_link,
+    is_shopee_api_configured,
+    search_shopee_offers,
+)
 from src.telegram_publisher import publish_to_telegram
 
 FILTER_ALIASES = {
@@ -250,6 +255,103 @@ def _set_active_draft(draft: dict[str, Any] | None, db_path: Path) -> None:
         "active_draft",
         json.dumps(draft) if draft is not None else "",
         db_path=db_path,
+    )
+
+
+def _save_shopee_suggestion(
+    produto_id: str,
+    items: list[dict[str, Any]],
+    draft_mode: bool,
+    db_path: Path,
+) -> str:
+    raw = get_bot_state("shopee_suggestions", default="{}", db_path=db_path) or "{}"
+    try:
+        store = json.loads(raw)
+        if not isinstance(store, dict):
+            store = {}
+    except ValueError:
+        store = {}
+    skey = f"s{int(time.time() * 1000) % 1000000}"
+    store[skey] = {
+        "produto_id": produto_id,
+        "draft_mode": bool(draft_mode),
+        "items": items,
+    }
+    if len(store) > 20:
+        keys = list(store.keys())[-20:]
+        store = {k: store[k] for k in keys}
+    set_bot_state("shopee_suggestions", json.dumps(store), db_path=db_path)
+    return skey
+
+
+def _get_shopee_suggestion(skey: str, db_path: Path) -> dict[str, Any] | None:
+    raw = get_bot_state("shopee_suggestions", default="{}", db_path=db_path) or "{}"
+    try:
+        store = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(store, dict):
+        return None
+    val = store.get(skey)
+    return val if isinstance(val, dict) else None
+
+
+def _send_shopee_suggestions_if_missing(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    produto_id: str,
+    draft_mode: bool,
+    db_path: Path,
+) -> None:
+    if not is_shopee_api_configured():
+        return
+    comps = listar_comparativos(produto_id=produto_id, db_path=db_path)
+    if not comps:
+        return
+    comp = comps[0]
+    ofertas = comp.get("ofertas") or []
+    if any(o.get("marketplace") == "Shopee" for o in ofertas):
+        return
+
+    ref_price = (
+        float(comp["melhor_oferta"]["preco"]) if comp.get("melhor_oferta") else None
+    )
+    try:
+        matches = find_matching_shopee_offers(
+            comp["nome"], reference_price=ref_price, limit=3
+        )
+    except Exception:
+        return
+    if not matches:
+        return
+
+    skey = _save_shopee_suggestion(produto_id, matches, draft_mode, db_path)
+    lines = [
+        f"🛍 <b>Encontrei na Shopee para:</b> {html.escape(comp['nome'])}",
+        "Confira o modelo exato e adicione com 1 clique:",
+        "",
+    ]
+    rows: list[list[dict[str, str]]] = []
+    for idx, it in enumerate(matches):
+        preco_txt = format_brl(it["preco_min"])
+        lines.append(f"<b>{idx + 1})</b> {html.escape(it['nome'])}")
+        lines.append(
+            f"   💰 <b>{preco_txt}</b> • 🛒 {it['vendas']} vendas • ⭐ {it['nota']:.1f} • Comissão {it['comissao_pct']:.1f}%"
+        )
+        lines.append("")
+        rows.append(
+            [
+                {
+                    "text": f"✅ {idx + 1}) {preco_txt} • {it['vendas']} vendas • {it['comissao_pct']:.1f}%",
+                    "callback_data": f"add_sh:{skey}:{idx}",
+                }
+            ]
+        )
+    rows.append([{"text": "⏭️ Pular Shopee", "callback_data": f"skip_sh:{skey}"}])
+    client.send_text(
+        admin_chat_id,
+        "\n".join(lines),
+        reply_markup={"inline_keyboard": rows},
     )
 
 
@@ -485,6 +587,9 @@ def _handle_quick_offer(
         draft["categoria"] = categoria_final
         _set_active_draft(draft, db_path)
         _send_draft_status(client, admin_chat_id, produto_id, db_path)
+        _send_shopee_suggestions_if_missing(
+            client, admin_chat_id, produto_id, draft_mode=True, db_path=db_path
+        )
         return produto_id
 
     comps = listar_comparativos(produto_id=produto_id, db_path=db_path)
@@ -493,6 +598,9 @@ def _handle_quick_offer(
         generate_cards_for_product(comps[0], output_dir=output_dir)
     build_site_data(db_path=db_path, site_data_dir=site_data_dir)
     _send_product_preview(client, admin_chat_id, produto_id, db_path, output_dir)
+    _send_shopee_suggestions_if_missing(
+        client, admin_chat_id, produto_id, draft_mode=False, db_path=db_path
+    )
     return produto_id
 
 
@@ -514,7 +622,7 @@ def _handle_admin_message(
         help_msg = (
             "🤖 <b>Zé Buscador Casa — Painel Privado</b>\n\n"
             "• <b>Encaminhe ou cole cupons</b> (Telegram ML/Shopee ou WhatsApp Magalu) para salvar automaticamente.\n"
-            "• <b>Envie links juntos ou 1 por vez</b>: use <code>/novo</code> para mandar uma loja por mensagem e <code>/fechar</code> ao terminar — ou apenas <b>Responda (Reply)</b> à prévia de um produto com o próximo link!\n\n"
+            "• <b>Envie links juntos ou 1 por vez</b>: ao mandar um link do ML ou Magalu, o bot já busca opções na Shopee para você juntar com 1 clique! Use <code>/novo</code> para mandar loja por loja e <code>/fechar</code> ao terminar, ou <b>Responda (Reply)</b> à prévia de um produto com o próximo link!\n\n"
             "<b>Comandos:</b>\n"
             "/novo [categoria] — inicia montagem de produto loja por loja\n"
             "/fechar — finaliza montagem e gera prévia com card\n"
@@ -803,6 +911,72 @@ def _handle_callback(
     msg = cb.get("message") or {}
     chat_id = int(msg["chat"]["id"])
     message_id = int(msg["message_id"])
+
+    if data.startswith("skip_sh:"):
+        client.clear_buttons(chat_id, message_id)
+        client.answer_callback(cb_id, "Shopee pulada.")
+        return
+
+    if data.startswith("add_sh:"):
+        parts = data.split(":")
+        if len(parts) != 3:
+            client.answer_callback(cb_id, "Sugestão inválida.")
+            return
+        _, skey, raw_idx = parts
+        sug = _get_shopee_suggestion(skey, db_path)
+        if not sug:
+            client.answer_callback(cb_id, "Sugestão expirada.")
+            return
+        try:
+            idx = int(raw_idx)
+            item = (sug.get("items") or [])[idx]
+        except (ValueError, IndexError):
+            client.answer_callback(cb_id, "Item não encontrado.")
+            return
+
+        pid = str(sug["produto_id"])
+        link = item.get("offer_link") or ""
+        if not link and item.get("product_link"):
+            try:
+                link = generate_shopee_short_link(item["product_link"])
+            except Exception:
+                link = str(item["product_link"])
+        if not link:
+            client.answer_callback(cb_id, "Link indisponível.")
+            return
+
+        registrar_oferta(
+            produto_id=pid,
+            marketplace="Shopee",
+            preco=float(item["preco_min"]),
+            link_afiliado=str(link),
+            db_path=db_path,
+        )
+        comps = listar_comparativos(produto_id=pid, db_path=db_path)
+        if comps and not comps[0].get("imagem_url") and item.get("imagem_url"):
+            upsert_produto(
+                produto_id=pid,
+                nome=comps[0]["nome"],
+                categoria=comps[0]["categoria"],
+                imagem_url=item["imagem_url"],
+                is_exemplo=False,
+                db_path=db_path,
+            )
+            comps = listar_comparativos(produto_id=pid, db_path=db_path)
+
+        client.clear_buttons(chat_id, message_id)
+        client.answer_callback(cb_id, "Shopee adicionada!")
+
+        active_draft = _get_active_draft(db_path)
+        if sug.get("draft_mode") and active_draft and active_draft.get("produto_id") == pid:
+            _send_draft_status(client, chat_id, pid, db_path)
+        else:
+            if comps:
+                generate_content_for_product(comps[0], output_dir=output_dir)
+                generate_cards_for_product(comps[0], output_dir=output_dir)
+            build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+            _send_product_preview(client, chat_id, pid, db_path, output_dir)
+        return
 
     if data == "close_draft":
         client.clear_buttons(chat_id, message_id)
