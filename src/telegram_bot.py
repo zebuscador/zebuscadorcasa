@@ -7,6 +7,7 @@ import json
 import re
 import shutil
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -54,7 +55,7 @@ from src.price_updater import refresh_monitored_prices
 from src.scoring import calcular_score_comparativo
 from src.shopee_api import (
     convert_shopee_url_to_affiliate,
-    find_matching_shopee_offers,
+    find_matching_shopee_offers_detailed,
     generate_shopee_short_link,
     is_shopee_api_configured,
     search_shopee_offers,
@@ -68,6 +69,12 @@ FILTER_ALIASES = {
     "magalu": "Magalu",
     "amazon": "Amazon",
 }
+
+
+def _log_bot(msg: str) -> None:
+    """Imprime log com horário no terminal do bot sem expor segredos."""
+    ts = datetime.now().strftime("%H:%M:%S")
+    print(f"[{ts}] {msg}", flush=True)
 
 
 class TelegramBotClient:
@@ -342,13 +349,56 @@ def _send_shopee_suggestions_if_missing(
     ref_price = (
         float(comp["melhor_oferta"]["preco"]) if comp.get("melhor_oferta") else None
     )
+    _log_bot(f"Buscando Shopee para '{comp['nome']}' (ref={ref_price})")
     try:
-        matches = find_matching_shopee_offers(
+        info = find_matching_shopee_offers_detailed(
             comp["nome"], reference_price=ref_price, limit=3
         )
-    except Exception:
+    except Exception as exc:
+        _log_bot(f"Erro inesperado na busca Shopee: {exc}")
+        client.send_text(
+            admin_chat_id,
+            f"⚠️ <b>Busca automática na Shopee falhou:</b> {html.escape(str(exc))}",
+        )
         return
+
+    matches = info.get("matches") or []
+    queries = info.get("queries") or []
+    raw_total = int(info.get("raw_total") or 0)
+    filtered = info.get("filtered_out") or {}
+    errors = info.get("errors") or []
+
+    _log_bot(
+        f"Shopee resultado: queries={queries} | brutos={raw_total} | "
+        f"compativeis={len(matches)} | filtros={filtered} | erros={len(errors)}"
+    )
+
     if not matches:
+        q_txt = ", ".join(f"<code>{html.escape(q)}</code>" for q in queries) or "nenhuma"
+        reasons: list[str] = []
+        if filtered.get("acessorio"):
+            reasons.append(f"{filtered['acessorio']} acessório(s)/peça(s)")
+        if filtered.get("faixa_preco"):
+            reasons.append(f"{filtered['faixa_preco']} fora da faixa de preço")
+        if filtered.get("marca_diferente"):
+            reasons.append(f"{filtered['marca_diferente']} de outra marca")
+        if filtered.get("baixa_similaridade"):
+            reasons.append(f"{filtered['baixa_similaridade']} com nome diferente")
+
+        diag = [
+            f"🔎 <b>Busca automática na Shopee para:</b> {html.escape(comp['nome'])}",
+            f"• Consultas tentadas: {q_txt}",
+            f"• Anúncios analisados: {raw_total} → <b>0 compatíveis</b>",
+        ]
+        if reasons:
+            diag.append("• Descartados: " + ", ".join(reasons))
+        if errors:
+            diag.append("⚠️ Erro na API Shopee: " + html.escape(errors[0]))
+        suggested_q = queries[0] if queries else " ".join(comp["nome"].split()[:3])
+        diag.append(
+            f"\n💡 Teste manual: <code>/shopee {html.escape(suggested_q)}</code>"
+        )
+        client.send_text(admin_chat_id, "\n".join(diag))
         return
 
     skey = _save_shopee_suggestion(produto_id, matches, draft_mode, db_path)
@@ -373,6 +423,10 @@ def _send_shopee_suggestions_if_missing(
                 }
             ]
         )
+    q_first = html.escape(queries[0]) if queries else ""
+    lines.append(
+        f"🔎 <i>Log: busca \"{q_first}\" • {raw_total} analisados → {len(matches)} compatível(is).</i>"
+    )
     rows.append([{"text": "⏭️ Pular Shopee", "callback_data": f"skip_sh:{skey}"}])
     client.send_text(
         admin_chat_id,
@@ -945,6 +999,7 @@ def _handle_quick_offer(
         meta = extract_link_metadata(item["url"])
         mkt = item["marketplace"] or meta.get("marketplace")
         preco = item["preco"] if item["preco"] is not None else meta.get("preco")
+        _log_bot(f"Link extraido: loja={mkt} | preco={preco} | nome={meta.get('nome')}")
         if not best_name and meta.get("nome"):
             best_name = meta["nome"]
         if not best_image and meta.get("imagem_url"):
@@ -1049,6 +1104,9 @@ def _handle_admin_message(
     if not text:
         return
 
+    first_line = text.splitlines()[0].strip()
+    _log_bot(f"Comando/mensagem recebida: {first_line[:90]}")
+
     low = text.lower()
     if low.startswith("/start") or low.startswith("/ajuda"):
         help_msg = (
@@ -1060,7 +1118,7 @@ def _handle_admin_message(
             "/cupons • /postar_cupons [loja] • /apagar_cupons — gerenciar cupons\n"
             "/link_cupom CODIGO URL — vincular seu link afiliado a um cupom\n"
             "/produtos • /apagar • /publicar &lt;slug&gt; — produtos salvos\n"
-            "/shopee &lt;busca&gt; — buscar ofertas na Shopee API\n"
+            "/shopee &lt;busca&gt; • /buscar_shopee [slug] — buscar na Shopee API\n"
             "/atualizar — atualizar preços ao vivo\n"
             "/subir_site — publicar alterações no site agora (GitHub)\n"
             "/ciclo — atualizar preços + site + GitHub\n\n"
@@ -1305,6 +1363,43 @@ def _handle_admin_message(
                 lines.append(f'  🔗 <a href="{link}">Link de afiliado pronto</a>')
             lines.append("")
         client.send_text(chat_id, "\n".join(lines), disable_preview=True)
+        return
+
+    if low.startswith("/buscar_shopee"):
+        if not is_shopee_api_configured():
+            client.send_text(chat_id, "⏳ Shopee Open API não configurada no .env.")
+            return
+        parts = text.split(maxsplit=1)
+        target_pid = parts[1].strip() if len(parts) > 1 and parts[1].strip() else None
+        active_draft = _get_active_draft(db_path)
+        is_draft = False
+        if not target_pid and active_draft and active_draft.get("produto_id"):
+            target_pid = str(active_draft["produto_id"])
+            is_draft = True
+        if not target_pid:
+            comps = [c for c in listar_comparativos(db_path=db_path) if not c["is_exemplo"]]
+            if comps:
+                target_pid = str(comps[0]["id"])
+        if not target_pid:
+            client.send_text(chat_id, "Nenhum produto encontrado para buscar na Shopee.")
+            return
+        comps_target = listar_comparativos(produto_id=target_pid, db_path=db_path)
+        if not comps_target:
+            client.send_text(chat_id, f"Produto <code>{html.escape(target_pid)}</code> não encontrado.")
+            return
+        if any(o.get("marketplace") == "Shopee" for o in (comps_target[0].get("ofertas") or [])):
+            client.send_text(
+                chat_id,
+                f"ℹ️ O produto <code>{html.escape(target_pid)}</code> já possui oferta da Shopee.",
+            )
+            return
+        client.send_text(
+            chat_id,
+            f"⏳ Buscando ofertas na Shopee para <b>{html.escape(comps_target[0]['nome'])}</b>...",
+        )
+        _send_shopee_suggestions_if_missing(
+            client, chat_id, target_pid, draft_mode=is_draft, db_path=db_path
+        )
         return
 
     if low.startswith("/ciclo"):
@@ -1684,6 +1779,43 @@ def _handle_admin_message(
                 )
         lines.append("\nEnvie /postar_cupons para prévia ou /subir_site para publicar no site.")
         client.send_text(chat_id, "\n".join(lines), disable_preview=True)
+        return
+
+    if low.startswith("/buscar_shopee"):
+        if not is_shopee_api_configured():
+            client.send_text(chat_id, "⏳ Shopee Open API não configurada no .env.")
+            return
+        parts = text.split(maxsplit=1)
+        target_pid = parts[1].strip() if len(parts) > 1 and parts[1].strip() else None
+        active_draft = _get_active_draft(db_path)
+        is_draft = False
+        if not target_pid and active_draft and active_draft.get("produto_id"):
+            target_pid = str(active_draft["produto_id"])
+            is_draft = True
+        if not target_pid:
+            comps = [c for c in listar_comparativos(db_path=db_path) if not c["is_exemplo"]]
+            if comps:
+                target_pid = str(comps[0]["id"])
+        if not target_pid:
+            client.send_text(chat_id, "Nenhum produto encontrado para buscar na Shopee.")
+            return
+        comps_target = listar_comparativos(produto_id=target_pid, db_path=db_path)
+        if not comps_target:
+            client.send_text(chat_id, f"Produto <code>{html.escape(target_pid)}</code> não encontrado.")
+            return
+        if any(o.get("marketplace") == "Shopee" for o in (comps_target[0].get("ofertas") or [])):
+            client.send_text(
+                chat_id,
+                f"ℹ️ O produto <code>{html.escape(target_pid)}</code> já possui oferta da Shopee.",
+            )
+            return
+        client.send_text(
+            chat_id,
+            f"⏳ Buscando ofertas na Shopee para <b>{html.escape(comps_target[0]['nome'])}</b>...",
+        )
+        _send_shopee_suggestions_if_missing(
+            client, chat_id, target_pid, draft_mode=is_draft, db_path=db_path
+        )
         return
 
     if not looks_like_product_intake:

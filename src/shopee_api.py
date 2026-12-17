@@ -48,6 +48,7 @@ def _graphql_request(
     query: str,
     variables: dict[str, Any] | None = None,
     timeout: int = 20,
+    max_retries: int = 2,
 ) -> dict[str, Any]:
     app_id, app_secret = get_shopee_credentials()
     if not app_id or not app_secret:
@@ -60,39 +61,61 @@ def _graphql_request(
         body["variables"] = variables
 
     payload_str = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
-    auth_header = _build_auth_header(app_id, app_secret, payload_str)
+    last_err: Exception | None = None
 
-    try:
-        resp = requests.post(
-            SHOPEE_GRAPHQL_URL,
-            data=payload_str.encode("utf-8"),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": auth_header,
-            },
-            timeout=timeout,
-        )
-    except requests.RequestException as exc:
-        raise RuntimeError("Falha de conexão com a Shopee Affiliate Open API.") from exc
+    for attempt in range(max_retries + 1):
+        auth_header = _build_auth_header(app_id, app_secret, payload_str)
+        try:
+            resp = requests.post(
+                SHOPEE_GRAPHQL_URL,
+                data=payload_str.encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": auth_header,
+                },
+                timeout=timeout,
+            )
+        except requests.RequestException as exc:
+            last_err = RuntimeError("Falha de conexão com a Shopee Affiliate Open API.")
+            if attempt < max_retries:
+                time.sleep(0.7 * (attempt + 1))
+                continue
+            raise last_err from exc
 
-    try:
-        parsed = resp.json()
-    except ValueError as exc:
-        raise RuntimeError(
-            f"Resposta inválida da Shopee Open API (HTTP {resp.status_code})."
-        ) from exc
+        try:
+            parsed = resp.json()
+        except ValueError as exc:
+            last_err = RuntimeError(
+                f"Resposta inválida da Shopee Open API (HTTP {resp.status_code})."
+            )
+            if attempt < max_retries and resp.status_code >= 500:
+                time.sleep(0.7 * (attempt + 1))
+                continue
+            raise last_err from exc
 
-    if resp.status_code >= 400:
-        msg = parsed.get("message") or f"HTTP {resp.status_code}"
-        raise RuntimeError(f"Erro na Shopee Open API: {msg}")
+        if resp.status_code >= 400:
+            msg = parsed.get("message") or f"HTTP {resp.status_code}"
+            last_err = RuntimeError(f"Erro na Shopee Open API: {msg}")
+            if attempt < max_retries and (resp.status_code == 429 or resp.status_code >= 500):
+                time.sleep(0.7 * (attempt + 1))
+                continue
+            raise last_err
 
-    errors = parsed.get("errors")
-    if errors:
-        first = errors[0] if isinstance(errors, list) and errors else errors
-        msg = first.get("message") if isinstance(first, dict) else str(first)
-        raise RuntimeError(f"Erro GraphQL Shopee: {msg}")
+        errors = parsed.get("errors")
+        if errors:
+            first = errors[0] if isinstance(errors, list) and errors else errors
+            msg = first.get("message") if isinstance(first, dict) else str(first)
+            last_err = RuntimeError(f"Erro GraphQL Shopee: {msg}")
+            if attempt < max_retries and ("10000" in str(msg) or "system error" in str(msg).lower()):
+                time.sleep(0.7 * (attempt + 1))
+                continue
+            raise last_err
 
-    return parsed.get("data") or {}
+        return parsed.get("data") or {}
+
+    if last_err:
+        raise last_err
+    return {}
 
 
 def _to_float(value: Any, default: float = 0.0) -> float:
@@ -302,6 +325,13 @@ SHOPEE_ACCESSORY_BLOCKLIST = {
     "resistencia",
     "ducha fria",
     "desviador",
+    "canhao",
+    "snow",
+    "foam",
+    "difusor",
+    "ponteira",
+    "leque",
+    "engate",
 }
 
 _NOISE_WORDS = {
@@ -324,6 +354,10 @@ _NOISE_WORDS = {
     "luxo",
     "eletrica",
     "eletrico",
+    "compacta",
+    "compacto",
+    "alta",
+    "pressao",
     "preto",
     "preta",
     "branco",
@@ -341,7 +375,9 @@ _NOISE_WORDS = {
 }
 
 
-_SPEC_TOKEN_RE = re.compile(r"^\d+(?:[.,]\d+)?(?:w|v|l|ml|kg|g|kw|hz|un|x)$")
+_SPEC_TOKEN_RE = re.compile(
+    r"^\d+(?:[.,]\d+)?(?:w|v|l|ml|kg|g|kw|hz|un|x|psi|bar|rpm|mah|btu|pol|cm|mm|m)$"
+)
 
 _COMPETING_BRANDS = {
     "mondial",
@@ -361,6 +397,20 @@ _COMPETING_BRANDS = {
     "hydra",
     "fame",
     "zagonel",
+    "tramontina",
+    "philips",
+    "walita",
+    "bosch",
+    "makita",
+    "karcher",
+    "lg",
+    "samsung",
+    "panasonic",
+    "suggar",
+    "nespresso",
+    "mallory",
+    "ventisol",
+    "vonder",
 }
 
 
@@ -369,84 +419,159 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", stripped.lower()).strip()
 
 
+def _strip_compound_units(norm_text: str) -> str:
+    return re.sub(r"\b\d+(?:[.,]\d+)?[a-z]{1,3}/[a-z]{1,3}\b", " ", norm_text)
+
+
 def _is_model_sku(tok: str) -> bool:
     if _SPEC_TOKEN_RE.match(tok):
         return False
     has_alpha = bool(re.search(r"[a-z]", tok))
     has_digit = bool(re.search(r"\d", tok))
-    return bool(has_alpha and has_digit and (len(tok) >= 4 or "-" in tok))
+    return bool(has_alpha and has_digit and (len(tok) >= 3 or "-" in tok))
+
+
+def _extract_model_skus(norm_text: str) -> list[tuple[str, str]]:
+    """Extrai SKUs colados (afn-40-bi, k21) e pares com espaço (wl 1800)."""
+    cleaned = _strip_compound_units(norm_text)
+    raw_tokens = re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)*", cleaned)
+    skus: list[tuple[str, str]] = []
+    seen_compact: set[str] = set()
+
+    for tok in raw_tokens:
+        if _is_model_sku(tok):
+            compact = tok.replace("-", "")
+            if compact not in seen_compact:
+                seen_compact.add(compact)
+                skus.append((tok, compact))
+
+    for i in range(len(raw_tokens) - 1):
+        a, b = raw_tokens[i], raw_tokens[i + 1]
+        if (
+            re.fullmatch(r"[a-z]{1,4}", a)
+            and a not in _NOISE_WORDS
+            and a not in _COMPETING_BRANDS
+            and re.fullmatch(r"\d{2,4}", b)
+        ):
+            display = f"{a} {b}"
+            compact = f"{a}{b}"
+            if compact not in seen_compact:
+                seen_compact.add(compact)
+                skus.append((display, compact))
+
+    return skus
 
 
 def _build_shopee_search_queries(product_name: str) -> list[str]:
     norm = _norm(product_name)
-    raw_tokens = re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)*", norm)
-    skus: list[str] = []
+    cleaned = _strip_compound_units(norm)
+    raw_tokens = re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)*", cleaned)
+    skus = _extract_model_skus(norm)
+    sku_compacts = {c for _, c in skus}
+
+    brands: list[str] = []
     core_words: list[str] = []
 
     for tok in raw_tokens:
-        if tok in _NOISE_WORDS or _SPEC_TOKEN_RE.match(tok):
+        if _SPEC_TOKEN_RE.match(tok) or tok.replace("-", "") in sku_compacts:
             continue
-        if _is_model_sku(tok):
-            if tok not in skus:
-                skus.append(tok)
-        elif len(tok) >= 2 and not re.fullmatch(r"\d+(?:\.\d+)?", tok):
+        if tok in _COMPETING_BRANDS:
+            if tok not in brands:
+                brands.append(tok)
+            if tok not in core_words:
+                core_words.append(tok)
+            continue
+        if tok in _NOISE_WORDS:
+            continue
+        if len(tok) >= 2 and not re.fullmatch(r"\d+(?:\.\d+)?", tok):
             if tok not in core_words:
                 core_words.append(tok)
 
+    brand = brands[0] if brands else None
+    product_type = next((w for w in core_words if w != brand), None)
+    sku_display = skus[0][0] if skus else None
+
     queries: list[str] = []
-    if skus:
-        queries.append(f"{' '.join(core_words[:4])} {skus[0]}".strip())
-        if len(core_words) >= 3:
-            queries.append(f"{' '.join(core_words[1:4])} {skus[0]}".strip())
+    if brand and sku_display:
+        queries.append(f"{brand} {sku_display}")
+        if product_type:
+            queries.append(f"{product_type} {brand} {sku_display}")
+    elif sku_display:
+        queries.append(f"{' '.join(core_words[:3])} {sku_display}".strip())
+
+    if brand and product_type:
+        queries.append(f"{product_type} {brand}")
+
     if core_words:
         queries.append(" ".join(core_words[:4]))
-        if len(core_words) >= 4:
-            queries.append(" ".join(core_words[1:5]))
-    if skus:
-        queries.append(skus[0])
 
     unique: list[str] = []
     for q in queries:
         q_clean = q.strip()
         if q_clean and q_clean not in unique:
             unique.append(q_clean)
-    return unique[:4]
+    return unique[:3]
 
 
-def find_matching_shopee_offers(
+def find_matching_shopee_offers_detailed(
     product_name: str,
     reference_price: float | None = None,
     limit: int = 3,
-) -> list[dict[str, Any]]:
-    """Busca ofertas correspondentes na Shopee API filtrando acessórios e preços fora da faixa."""
+) -> dict[str, Any]:
+    """Busca ofertas correspondentes na Shopee API retornando matches e diagnóstico."""
+    result: dict[str, Any] = {
+        "matches": [],
+        "queries": [],
+        "raw_total": 0,
+        "filtered_out": {
+            "acessorio": 0,
+            "faixa_preco": 0,
+            "marca_diferente": 0,
+            "baixa_similaridade": 0,
+        },
+        "errors": [],
+    }
     if not is_shopee_api_configured() or not product_name.strip():
-        return []
+        return result
 
     queries = _build_shopee_search_queries(product_name)
+    result["queries"] = queries
     if not queries:
-        return []
+        return result
 
     ref_norm = _norm(product_name)
-    ref_raw_tokens = re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)*", ref_norm)
-    ref_skus = [tok.replace("-", "") for tok in ref_raw_tokens if _is_model_sku(tok)]
+    ref_cleaned = _strip_compound_units(ref_norm)
+    sku_pairs = _extract_model_skus(ref_norm)
+    ref_skus = [c for _, c in sku_pairs]
     ref_tokens = [
         t
-        for t in re.findall(r"[a-z0-9]+", ref_norm)
+        for t in re.findall(r"[a-z0-9]+", ref_cleaned)
         if len(t) >= 2 and t not in _NOISE_WORDS and not _SPEC_TOKEN_RE.match(t)
     ]
     ref_brands = {b for b in _COMPETING_BRANDS if b in ref_tokens}
 
     candidates_by_id: dict[str, dict[str, Any]] = {}
-    for q in queries:
+    for idx_q, q in enumerate(queries):
+        if idx_q > 0:
+            time.sleep(0.4)
         try:
             batch = search_shopee_offers(q, limit=8, sort_type=2)
-        except Exception:
+        except Exception as exc:
+            result["errors"].append(f"{q}: {exc}")
             continue
+
+        found_sku_in_batch = False
         for item in batch:
             iid = item.get("item_id") or item.get("nome")
             if iid and iid not in candidates_by_id:
                 candidates_by_id[iid] = item
+                t_cmp = _norm(item.get("nome") or "").replace("-", "").replace(" ", "")
+                if ref_skus and any(sku in t_cmp for sku in ref_skus):
+                    found_sku_in_batch = True
+        if found_sku_in_batch:
+            break
 
+    result["raw_total"] = len(candidates_by_id)
     scored: list[tuple[float, dict[str, Any]]] = []
     for item in candidates_by_id.values():
         preco = float(item.get("preco_min") or 0.0)
@@ -458,23 +583,24 @@ def find_matching_shopee_offers(
         t_norm = _norm(title)
         t_words = set(re.findall(r"[a-z0-9]+", t_norm))
 
-        # Filtra acessórios/peças que não fazem parte do produto original
         if any(
             (acc in t_words if " " not in acc else acc in t_norm)
             and (acc not in ref_norm)
             for acc in SHOPEE_ACCESSORY_BLOCKLIST
         ):
+            result["filtered_out"]["acessorio"] += 1
             continue
 
         if reference_price and reference_price > 0:
             if preco < reference_price * 0.35 or preco > reference_price * 2.5:
+                result["filtered_out"]["faixa_preco"] += 1
                 continue
 
-        # Se a consulta especifica uma marca (ex.: Mondial), rejeita marcas concorrentes
         if ref_brands:
             has_same_brand = any(b in t_words for b in ref_brands)
             other_brands = {b for b in _COMPETING_BRANDS if b in t_words and b not in ref_brands}
             if other_brands and not has_same_brand:
+                result["filtered_out"]["marca_diferente"] += 1
                 continue
 
         t_compact = t_norm.replace("-", "").replace(" ", "")
@@ -482,7 +608,8 @@ def find_matching_shopee_offers(
 
         overlap = sum(1 for tok in ref_tokens if tok in t_words)
         overlap_ratio = overlap / max(1, len(ref_tokens))
-        if overlap_ratio < 0.25 and sku_score == 0:
+        if overlap_ratio < 0.20 and sku_score == 0:
+            result["filtered_out"]["baixa_similaridade"] += 1
             continue
         overlap_score = overlap_ratio * 30.0
         brand_bonus = 12.0 if (ref_brands and any(b in t_words for b in ref_brands)) else 0.0
@@ -502,4 +629,16 @@ def find_matching_shopee_offers(
         scored.append((total_score, item_copy))
 
     scored.sort(key=lambda pair: (-pair[0], float(pair[1]["preco_min"])))
-    return [pair[1] for pair in scored[:limit]]
+    result["matches"] = [pair[1] for pair in scored[:limit]]
+    return result
+
+
+def find_matching_shopee_offers(
+    product_name: str,
+    reference_price: float | None = None,
+    limit: int = 3,
+) -> list[dict[str, Any]]:
+    """Busca ofertas correspondentes na Shopee API filtrando acessórios e preços fora da faixa."""
+    return find_matching_shopee_offers_detailed(
+        product_name, reference_price=reference_price, limit=limit
+    )["matches"]
