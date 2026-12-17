@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-17T14:38:22+00:00",
+  "gerado_em": "2026-12-17T14:56:29+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -7,6 +7,66 @@ window.__OFERTAS_DATA__ = {
     "telegram": "https://t.me/zebuscadorcasa"
   },
   "produtos": [
+    {
+      "id": "parafusadeira-e-furadeira-de-impacto-3-8-wap",
+      "nome": "Parafusadeira e Furadeira de Impacto 3/8\" WAP K21 ID02 2000 mAh",
+      "categoria": "Casa & Cozinha",
+      "marca": null,
+      "destaque": null,
+      "imagem_url": "https://http2.mlstatic.com/D_NQ_NP_621555-MLA114663974288_082026-P.webp",
+      "notas": null,
+      "is_exemplo": false,
+      "criado_em": "2026-12-17T14:41:58+00:00",
+      "atualizado_em": "2026-12-17T14:55:54+00:00",
+      "ofertas": [
+        {
+          "id": 55,
+          "produto_id": "parafusadeira-e-furadeira-de-impacto-3-8-wap",
+          "marketplace": "Mercado Livre",
+          "preco": 193.03,
+          "preco_anterior": null,
+          "cupom": null,
+          "link_afiliado": "https://meli.la/1jKeR8C",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-17T14:41:58+00:00",
+          "ativa": 1
+        },
+        {
+          "id": 56,
+          "produto_id": "parafusadeira-e-furadeira-de-impacto-3-8-wap",
+          "marketplace": "Shopee",
+          "preco": 197.1,
+          "preco_anterior": null,
+          "cupom": null,
+          "link_afiliado": "https://s.shopee.com.br/3LTFdoPXWp",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-17T14:55:54+00:00",
+          "ativa": 1
+        }
+      ],
+      "melhor_oferta": {
+        "id": 55,
+        "produto_id": "parafusadeira-e-furadeira-de-impacto-3-8-wap",
+        "marketplace": "Mercado Livre",
+        "preco": 193.03,
+        "preco_anterior": null,
+        "cupom": null,
+        "link_afiliado": "https://meli.la/1jKeR8C",
+        "vendedor": null,
+        "frete_info": null,
+        "coletado_em": "2026-12-17T14:41:58+00:00",
+        "ativa": 1
+      },
+      "maior_preco": 197.1,
+      "economia_reais": 4.07,
+      "economia_pct": 2.1,
+      "menor_historico": null,
+      "media_historica": null,
+      "total_registros_historico": 2,
+      "eh_menor_historico": false
+    },
     {
       "id": "lavadora-de-alta-pressao-wap-ousada-plus-2200",
       "nome": "Lavadora de Alta Pressão WAP Ousada Plus 2200 1500W de Potência 1750 PSI",
