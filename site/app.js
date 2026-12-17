@@ -158,8 +158,13 @@
       );
     }
     (prod.ofertas || []).forEach(function (of) {
-      lines.push("- " + of.marketplace + ": " + formatBRL(of.preco) + " | " + of.link_afiliado);
+      const notes = [];
+      if (of.frete_info) notes.push(of.frete_info);
+      if (of.cupom) notes.push("Cupom: " + of.cupom);
+      const noteSuffix = notes.length > 0 ? " (" + notes.join(" • ") + ")" : "";
+      lines.push("- " + of.marketplace + ": " + formatBRL(of.preco) + noteSuffix + " | " + of.link_afiliado);
     });
+    lines.push("Comparativo pelo preço cheio; descontos no Pix e cupons podem ser aplicados na loja.");
     return lines.join("\n");
   }
 
@@ -275,11 +280,16 @@
       );
 
       const metaParts = [];
-      if (of.frete_info) metaParts.push(of.frete_info);
-      if (of.cupom) metaParts.push("Cupom: " + of.cupom);
-      if (metaParts.length > 0) {
-        storeDiv.appendChild(createEl("span", "offer-meta", metaParts.join(" • ")));
+      const freteRaw = of.frete_info ? String(of.frete_info).trim() : "";
+      if (!/^pre[cç]o cheio/i.test(freteRaw)) {
+        metaParts.push("Preço cheio");
       }
+      if (freteRaw) metaParts.push(freteRaw);
+      if (of.cupom) metaParts.push("Cupom: " + of.cupom);
+      if (!freteRaw && !of.cupom) {
+        metaParts.push("descontos no Pix/cupom na loja");
+      }
+      storeDiv.appendChild(createEl("span", "offer-meta", metaParts.join(" • ")));
 
       const actionDiv = createEl("div", "offer-action");
       actionDiv.appendChild(createEl("span", "offer-price", formatBRL(of.preco)));
