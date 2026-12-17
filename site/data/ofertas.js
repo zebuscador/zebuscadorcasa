@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-17T14:56:29+00:00",
+  "gerado_em": "2026-12-17T19:03:45+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -7,6 +7,66 @@ window.__OFERTAS_DATA__ = {
     "telegram": "https://t.me/zebuscadorcasa"
   },
   "produtos": [
+    {
+      "id": "extratora-e-higienizadora-portatil-wap-spot",
+      "nome": "Extratora e Higienizadora Portátil WAP Spot Cleaner W2 1600W - Pulveriza, Esfrega e Extrai",
+      "categoria": "Casa & Cozinha",
+      "marca": null,
+      "destaque": null,
+      "imagem_url": "https://http2.mlstatic.com/D_NQ_NP_603572-MLA99545946946_122025-P.webp",
+      "notas": null,
+      "is_exemplo": false,
+      "criado_em": "2026-12-17T14:58:52+00:00",
+      "atualizado_em": "2026-12-17T19:01:48+00:00",
+      "ofertas": [
+        {
+          "id": 58,
+          "produto_id": "extratora-e-higienizadora-portatil-wap-spot",
+          "marketplace": "Mercado Livre",
+          "preco": 521.91,
+          "preco_anterior": null,
+          "cupom": null,
+          "link_afiliado": "https://meli.la/1DrfsWn",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-17T14:59:30+00:00",
+          "ativa": 1
+        },
+        {
+          "id": 60,
+          "produto_id": "extratora-e-higienizadora-portatil-wap-spot",
+          "marketplace": "Shopee",
+          "preco": 589.0,
+          "preco_anterior": null,
+          "cupom": null,
+          "link_afiliado": "https://s.shopee.com.br/1LiBPdJcAF",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-17T19:01:48+00:00",
+          "ativa": 1
+        }
+      ],
+      "melhor_oferta": {
+        "id": 58,
+        "produto_id": "extratora-e-higienizadora-portatil-wap-spot",
+        "marketplace": "Mercado Livre",
+        "preco": 521.91,
+        "preco_anterior": null,
+        "cupom": null,
+        "link_afiliado": "https://meli.la/1DrfsWn",
+        "vendedor": null,
+        "frete_info": null,
+        "coletado_em": "2026-12-17T14:59:30+00:00",
+        "ativa": 1
+      },
+      "maior_preco": 589.0,
+      "economia_reais": 67.09,
+      "economia_pct": 11.4,
+      "menor_historico": null,
+      "media_historica": null,
+      "total_registros_historico": 3,
+      "eh_menor_historico": false
+    },
     {
       "id": "parafusadeira-e-furadeira-de-impacto-3-8-wap",
       "nome": "Parafusadeira e Furadeira de Impacto 3/8\" WAP K21 ID02 2000 mAh",
