@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-17T19:18:13+00:00",
+  "gerado_em": "2026-12-17T19:39:35+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -7,6 +7,66 @@ window.__OFERTAS_DATA__ = {
     "telegram": "https://t.me/zebuscadorcasa"
   },
   "produtos": [
+    {
+      "id": "aspirador-po-e-agua-wap-gtw-inox-20-com",
+      "nome": "Aspirador Pó e Água WAP GTW Inox 20 com Soprador 1600W 160Mbar 20 Litros",
+      "categoria": "Casa & Cozinha",
+      "marca": null,
+      "destaque": null,
+      "imagem_url": "https://http2.mlstatic.com/D_NQ_NP_933540-MLA100047354563_122025-P.webp",
+      "notas": null,
+      "is_exemplo": false,
+      "criado_em": "2026-12-17T19:20:53+00:00",
+      "atualizado_em": "2026-12-17T19:36:31+00:00",
+      "ofertas": [
+        {
+          "id": 63,
+          "produto_id": "aspirador-po-e-agua-wap-gtw-inox-20-com",
+          "marketplace": "Mercado Livre",
+          "preco": 399.0,
+          "preco_anterior": null,
+          "cupom": null,
+          "link_afiliado": "https://meli.la/1TF4Pgh",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-17T19:20:53+00:00",
+          "ativa": 1
+        },
+        {
+          "id": 64,
+          "produto_id": "aspirador-po-e-agua-wap-gtw-inox-20-com",
+          "marketplace": "Shopee",
+          "preco": 509.0,
+          "preco_anterior": null,
+          "cupom": null,
+          "link_afiliado": "https://s.shopee.com.br/3g66LZxYI8",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-17T19:36:31+00:00",
+          "ativa": 1
+        }
+      ],
+      "melhor_oferta": {
+        "id": 63,
+        "produto_id": "aspirador-po-e-agua-wap-gtw-inox-20-com",
+        "marketplace": "Mercado Livre",
+        "preco": 399.0,
+        "preco_anterior": null,
+        "cupom": null,
+        "link_afiliado": "https://meli.la/1TF4Pgh",
+        "vendedor": null,
+        "frete_info": null,
+        "coletado_em": "2026-12-17T19:20:53+00:00",
+        "ativa": 1
+      },
+      "maior_preco": 509.0,
+      "economia_reais": 110.0,
+      "economia_pct": 21.6,
+      "menor_historico": null,
+      "media_historica": null,
+      "total_registros_historico": 2,
+      "eh_menor_historico": false
+    },
     {
       "id": "parafusadeira-furadeira-sem-fio-12v-wap-bpf",
       "nome": "Parafusadeira Furadeira Sem Fio 12V WAP BPF 12K3 Kit Maleta",
