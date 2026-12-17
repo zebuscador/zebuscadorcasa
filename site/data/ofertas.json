@@ -1,12 +1,73 @@
 {
-  "gerado_em": "2026-12-17T13:06:49+00:00",
+  "gerado_em": "2026-12-17T14:16:54+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
     "email": "zebuscador@gmail.com",
     "telegram": "https://t.me/zebuscadorcasa"
   },
-  "produtos": [],
+  "produtos": [
+    {
+      "id": "lavadora-de-alta-pressao-compacta-wap-wl-1800",
+      "nome": "Lavadora de Alta Pressão Compacta WAP WL 1800 1400W 1500PSI 360L/h 220V",
+      "categoria": "Casa & Cozinha",
+      "marca": null,
+      "destaque": null,
+      "imagem_url": "https://http2.mlstatic.com/D_NQ_NP_969245-MLA99639655414_122025-P.webp",
+      "notas": null,
+      "is_exemplo": false,
+      "criado_em": "2026-12-17T13:24:00+00:00",
+      "atualizado_em": "2026-12-17T14:13:30+00:00",
+      "ofertas": [
+        {
+          "id": 50,
+          "produto_id": "lavadora-de-alta-pressao-compacta-wap-wl-1800",
+          "marketplace": "Mercado Livre",
+          "preco": 309.0,
+          "preco_anterior": null,
+          "cupom": null,
+          "link_afiliado": "https://meli.la/1WgFtzK",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-17T13:24:00+00:00",
+          "ativa": 1
+        },
+        {
+          "id": 51,
+          "produto_id": "lavadora-de-alta-pressao-compacta-wap-wl-1800",
+          "marketplace": "Shopee",
+          "preco": 382.9,
+          "preco_anterior": null,
+          "cupom": null,
+          "link_afiliado": "https://s.shopee.com.br/3VmflClKRj",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-17T14:13:30+00:00",
+          "ativa": 1
+        }
+      ],
+      "melhor_oferta": {
+        "id": 50,
+        "produto_id": "lavadora-de-alta-pressao-compacta-wap-wl-1800",
+        "marketplace": "Mercado Livre",
+        "preco": 309.0,
+        "preco_anterior": null,
+        "cupom": null,
+        "link_afiliado": "https://meli.la/1WgFtzK",
+        "vendedor": null,
+        "frete_info": null,
+        "coletado_em": "2026-12-17T13:24:00+00:00",
+        "ativa": 1
+      },
+      "maior_preco": 382.9,
+      "economia_reais": 73.9,
+      "economia_pct": 19.3,
+      "menor_historico": null,
+      "media_historica": null,
+      "total_registros_historico": 2,
+      "eh_menor_historico": false
+    }
+  ],
   "campanhas": [
     {
       "id": 3,
