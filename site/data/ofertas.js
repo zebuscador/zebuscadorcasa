@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-17T19:39:35+00:00",
+  "gerado_em": "2026-12-17T20:43:31+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -7,6 +7,66 @@ window.__OFERTAS_DATA__ = {
     "telegram": "https://t.me/zebuscadorcasa"
   },
   "produtos": [
+    {
+      "id": "parafusadeira-e-furadeira-de-impacto-3-8-wap",
+      "nome": "Parafusadeira e Furadeira de Impacto 3/8\" WAP K21 ID02 2000 mAh",
+      "categoria": "Casa & Cozinha",
+      "marca": null,
+      "destaque": null,
+      "imagem_url": "https://http2.mlstatic.com/D_NQ_NP_621555-MLA114663974288_082026-P.webp",
+      "notas": null,
+      "is_exemplo": false,
+      "criado_em": "2026-12-17T14:41:58+00:00",
+      "atualizado_em": "2026-12-17T20:43:15+00:00",
+      "ofertas": [
+        {
+          "id": 89,
+          "produto_id": "parafusadeira-e-furadeira-de-impacto-3-8-wap",
+          "marketplace": "Mercado Livre",
+          "preco": 158.9,
+          "preco_anterior": 179.79,
+          "cupom": null,
+          "link_afiliado": "https://meli.la/1jKeR8C",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-17T20:43:15+00:00",
+          "ativa": 1
+        },
+        {
+          "id": 82,
+          "produto_id": "parafusadeira-e-furadeira-de-impacto-3-8-wap",
+          "marketplace": "Shopee",
+          "preco": 219.0,
+          "preco_anterior": null,
+          "cupom": null,
+          "link_afiliado": "https://s.shopee.com.br/3LTFdoPXWp",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-17T20:25:30+00:00",
+          "ativa": 1
+        }
+      ],
+      "melhor_oferta": {
+        "id": 89,
+        "produto_id": "parafusadeira-e-furadeira-de-impacto-3-8-wap",
+        "marketplace": "Mercado Livre",
+        "preco": 158.9,
+        "preco_anterior": 179.79,
+        "cupom": null,
+        "link_afiliado": "https://meli.la/1jKeR8C",
+        "vendedor": null,
+        "frete_info": null,
+        "coletado_em": "2026-12-17T20:43:15+00:00",
+        "ativa": 1
+      },
+      "maior_preco": 219.0,
+      "economia_reais": 60.1,
+      "economia_pct": 27.4,
+      "menor_historico": null,
+      "media_historica": null,
+      "total_registros_historico": 2,
+      "eh_menor_historico": false
+    },
     {
       "id": "aspirador-po-e-agua-wap-gtw-inox-20-com",
       "nome": "Aspirador Pó e Água WAP GTW Inox 20 com Soprador 1600W 160Mbar 20 Litros",
@@ -17,23 +77,23 @@ window.__OFERTAS_DATA__ = {
       "notas": null,
       "is_exemplo": false,
       "criado_em": "2026-12-17T19:20:53+00:00",
-      "atualizado_em": "2026-12-17T19:36:31+00:00",
+      "atualizado_em": "2026-12-17T20:25:49+00:00",
       "ofertas": [
         {
-          "id": 63,
+          "id": 87,
           "produto_id": "aspirador-po-e-agua-wap-gtw-inox-20-com",
           "marketplace": "Mercado Livre",
-          "preco": 399.0,
+          "preco": 420.0,
           "preco_anterior": null,
           "cupom": null,
           "link_afiliado": "https://meli.la/1TF4Pgh",
           "vendedor": null,
-          "frete_info": null,
-          "coletado_em": "2026-12-17T19:20:53+00:00",
+          "frete_info": "R$ 399,00 no Pix",
+          "coletado_em": "2026-12-17T20:25:45+00:00",
           "ativa": 1
         },
         {
-          "id": 64,
+          "id": 88,
           "produto_id": "aspirador-po-e-agua-wap-gtw-inox-20-com",
           "marketplace": "Shopee",
           "preco": 509.0,
@@ -42,26 +102,26 @@ window.__OFERTAS_DATA__ = {
           "link_afiliado": "https://s.shopee.com.br/3g66LZxYI8",
           "vendedor": null,
           "frete_info": null,
-          "coletado_em": "2026-12-17T19:36:31+00:00",
+          "coletado_em": "2026-12-17T20:25:49+00:00",
           "ativa": 1
         }
       ],
       "melhor_oferta": {
-        "id": 63,
+        "id": 87,
         "produto_id": "aspirador-po-e-agua-wap-gtw-inox-20-com",
         "marketplace": "Mercado Livre",
-        "preco": 399.0,
+        "preco": 420.0,
         "preco_anterior": null,
         "cupom": null,
         "link_afiliado": "https://meli.la/1TF4Pgh",
         "vendedor": null,
-        "frete_info": null,
-        "coletado_em": "2026-12-17T19:20:53+00:00",
+        "frete_info": "R$ 399,00 no Pix",
+        "coletado_em": "2026-12-17T20:25:45+00:00",
         "ativa": 1
       },
       "maior_preco": 509.0,
-      "economia_reais": 110.0,
-      "economia_pct": 21.6,
+      "economia_reais": 89.0,
+      "economia_pct": 17.5,
       "menor_historico": null,
       "media_historica": null,
       "total_registros_historico": 2,
@@ -77,10 +137,10 @@ window.__OFERTAS_DATA__ = {
       "notas": null,
       "is_exemplo": false,
       "criado_em": "2026-12-17T19:15:36+00:00",
-      "atualizado_em": "2026-12-17T19:17:15+00:00",
+      "atualizado_em": "2026-12-17T20:25:42+00:00",
       "ofertas": [
         {
-          "id": 62,
+          "id": 85,
           "produto_id": "parafusadeira-furadeira-sem-fio-12v-wap-bpf",
           "marketplace": "Shopee",
           "preco": 149.0,
@@ -89,11 +149,11 @@ window.__OFERTAS_DATA__ = {
           "link_afiliado": "https://s.shopee.com.br/60U17VOhbQ",
           "vendedor": null,
           "frete_info": null,
-          "coletado_em": "2026-12-17T19:17:15+00:00",
+          "coletado_em": "2026-12-17T20:25:39+00:00",
           "ativa": 1
         },
         {
-          "id": 61,
+          "id": 86,
           "produto_id": "parafusadeira-furadeira-sem-fio-12v-wap-bpf",
           "marketplace": "Mercado Livre",
           "preco": 159.0,
@@ -102,12 +162,12 @@ window.__OFERTAS_DATA__ = {
           "link_afiliado": "https://meli.la/17FWrGV",
           "vendedor": null,
           "frete_info": null,
-          "coletado_em": "2026-12-17T19:15:36+00:00",
+          "coletado_em": "2026-12-17T20:25:42+00:00",
           "ativa": 1
         }
       ],
       "melhor_oferta": {
-        "id": 62,
+        "id": 85,
         "produto_id": "parafusadeira-furadeira-sem-fio-12v-wap-bpf",
         "marketplace": "Shopee",
         "preco": 149.0,
@@ -116,7 +176,7 @@ window.__OFERTAS_DATA__ = {
         "link_afiliado": "https://s.shopee.com.br/60U17VOhbQ",
         "vendedor": null,
         "frete_info": null,
-        "coletado_em": "2026-12-17T19:17:15+00:00",
+        "coletado_em": "2026-12-17T20:25:39+00:00",
         "ativa": 1
       },
       "maior_preco": 159.0,
@@ -137,23 +197,23 @@ window.__OFERTAS_DATA__ = {
       "notas": null,
       "is_exemplo": false,
       "criado_em": "2026-12-17T14:58:52+00:00",
-      "atualizado_em": "2026-12-17T19:01:48+00:00",
+      "atualizado_em": "2026-12-17T20:25:36+00:00",
       "ofertas": [
         {
-          "id": 58,
+          "id": 83,
           "produto_id": "extratora-e-higienizadora-portatil-wap-spot",
           "marketplace": "Mercado Livre",
-          "preco": 521.91,
+          "preco": 579.9,
           "preco_anterior": null,
           "cupom": null,
           "link_afiliado": "https://meli.la/1DrfsWn",
           "vendedor": null,
-          "frete_info": null,
-          "coletado_em": "2026-12-17T14:59:30+00:00",
+          "frete_info": "R$ 521,91 no Pix",
+          "coletado_em": "2026-12-17T20:25:32+00:00",
           "ativa": 1
         },
         {
-          "id": 60,
+          "id": 84,
           "produto_id": "extratora-e-higienizadora-portatil-wap-spot",
           "marketplace": "Shopee",
           "preco": 589.0,
@@ -162,86 +222,26 @@ window.__OFERTAS_DATA__ = {
           "link_afiliado": "https://s.shopee.com.br/1LiBPdJcAF",
           "vendedor": null,
           "frete_info": null,
-          "coletado_em": "2026-12-17T19:01:48+00:00",
+          "coletado_em": "2026-12-17T20:25:36+00:00",
           "ativa": 1
         }
       ],
       "melhor_oferta": {
-        "id": 58,
+        "id": 83,
         "produto_id": "extratora-e-higienizadora-portatil-wap-spot",
         "marketplace": "Mercado Livre",
-        "preco": 521.91,
+        "preco": 579.9,
         "preco_anterior": null,
         "cupom": null,
         "link_afiliado": "https://meli.la/1DrfsWn",
         "vendedor": null,
-        "frete_info": null,
-        "coletado_em": "2026-12-17T14:59:30+00:00",
+        "frete_info": "R$ 521,91 no Pix",
+        "coletado_em": "2026-12-17T20:25:32+00:00",
         "ativa": 1
       },
       "maior_preco": 589.0,
-      "economia_reais": 67.09,
-      "economia_pct": 11.4,
-      "menor_historico": null,
-      "media_historica": null,
-      "total_registros_historico": 3,
-      "eh_menor_historico": false
-    },
-    {
-      "id": "parafusadeira-e-furadeira-de-impacto-3-8-wap",
-      "nome": "Parafusadeira e Furadeira de Impacto 3/8\" WAP K21 ID02 2000 mAh",
-      "categoria": "Casa & Cozinha",
-      "marca": null,
-      "destaque": null,
-      "imagem_url": "https://http2.mlstatic.com/D_NQ_NP_621555-MLA114663974288_082026-P.webp",
-      "notas": null,
-      "is_exemplo": false,
-      "criado_em": "2026-12-17T14:41:58+00:00",
-      "atualizado_em": "2026-12-17T14:55:54+00:00",
-      "ofertas": [
-        {
-          "id": 55,
-          "produto_id": "parafusadeira-e-furadeira-de-impacto-3-8-wap",
-          "marketplace": "Mercado Livre",
-          "preco": 193.03,
-          "preco_anterior": null,
-          "cupom": null,
-          "link_afiliado": "https://meli.la/1jKeR8C",
-          "vendedor": null,
-          "frete_info": null,
-          "coletado_em": "2026-12-17T14:41:58+00:00",
-          "ativa": 1
-        },
-        {
-          "id": 56,
-          "produto_id": "parafusadeira-e-furadeira-de-impacto-3-8-wap",
-          "marketplace": "Shopee",
-          "preco": 197.1,
-          "preco_anterior": null,
-          "cupom": null,
-          "link_afiliado": "https://s.shopee.com.br/3LTFdoPXWp",
-          "vendedor": null,
-          "frete_info": null,
-          "coletado_em": "2026-12-17T14:55:54+00:00",
-          "ativa": 1
-        }
-      ],
-      "melhor_oferta": {
-        "id": 55,
-        "produto_id": "parafusadeira-e-furadeira-de-impacto-3-8-wap",
-        "marketplace": "Mercado Livre",
-        "preco": 193.03,
-        "preco_anterior": null,
-        "cupom": null,
-        "link_afiliado": "https://meli.la/1jKeR8C",
-        "vendedor": null,
-        "frete_info": null,
-        "coletado_em": "2026-12-17T14:41:58+00:00",
-        "ativa": 1
-      },
-      "maior_preco": 197.1,
-      "economia_reais": 4.07,
-      "economia_pct": 2.1,
+      "economia_reais": 9.1,
+      "economia_pct": 1.5,
       "menor_historico": null,
       "media_historica": null,
       "total_registros_historico": 2,
@@ -257,10 +257,10 @@ window.__OFERTAS_DATA__ = {
       "notas": null,
       "is_exemplo": false,
       "criado_em": "2026-12-17T14:18:32+00:00",
-      "atualizado_em": "2026-12-17T14:33:24+00:00",
+      "atualizado_em": "2026-12-17T20:25:24+00:00",
       "ofertas": [
         {
-          "id": 54,
+          "id": 79,
           "produto_id": "lavadora-de-alta-pressao-wap-ousada-plus-2200",
           "marketplace": "Shopee",
           "preco": 484.99,
@@ -269,11 +269,11 @@ window.__OFERTAS_DATA__ = {
           "link_afiliado": "https://s.shopee.com.br/5qAaao3DWF",
           "vendedor": null,
           "frete_info": null,
-          "coletado_em": "2026-12-17T14:33:24+00:00",
+          "coletado_em": "2026-12-17T20:25:21+00:00",
           "ativa": 1
         },
         {
-          "id": 53,
+          "id": 80,
           "produto_id": "lavadora-de-alta-pressao-wap-ousada-plus-2200",
           "marketplace": "Mercado Livre",
           "preco": 527.9,
@@ -282,12 +282,12 @@ window.__OFERTAS_DATA__ = {
           "link_afiliado": "https://meli.la/1ooLNCF",
           "vendedor": null,
           "frete_info": null,
-          "coletado_em": "2026-12-17T14:18:40+00:00",
+          "coletado_em": "2026-12-17T20:25:24+00:00",
           "ativa": 1
         }
       ],
       "melhor_oferta": {
-        "id": 54,
+        "id": 79,
         "produto_id": "lavadora-de-alta-pressao-wap-ousada-plus-2200",
         "marketplace": "Shopee",
         "preco": 484.99,
@@ -296,7 +296,7 @@ window.__OFERTAS_DATA__ = {
         "link_afiliado": "https://s.shopee.com.br/5qAaao3DWF",
         "vendedor": null,
         "frete_info": null,
-        "coletado_em": "2026-12-17T14:33:24+00:00",
+        "coletado_em": "2026-12-17T20:25:21+00:00",
         "ativa": 1
       },
       "maior_preco": 527.9,
@@ -304,7 +304,7 @@ window.__OFERTAS_DATA__ = {
       "economia_pct": 8.1,
       "menor_historico": null,
       "media_historica": null,
-      "total_registros_historico": 3,
+      "total_registros_historico": 2,
       "eh_menor_historico": false
     },
     {
@@ -317,10 +317,10 @@ window.__OFERTAS_DATA__ = {
       "notas": null,
       "is_exemplo": false,
       "criado_em": "2026-12-17T13:24:00+00:00",
-      "atualizado_em": "2026-12-17T14:13:30+00:00",
+      "atualizado_em": "2026-12-17T20:25:18+00:00",
       "ofertas": [
         {
-          "id": 50,
+          "id": 77,
           "produto_id": "lavadora-de-alta-pressao-compacta-wap-wl-1800",
           "marketplace": "Mercado Livre",
           "preco": 309.0,
@@ -329,11 +329,11 @@ window.__OFERTAS_DATA__ = {
           "link_afiliado": "https://meli.la/1WgFtzK",
           "vendedor": null,
           "frete_info": null,
-          "coletado_em": "2026-12-17T13:24:00+00:00",
+          "coletado_em": "2026-12-17T20:25:15+00:00",
           "ativa": 1
         },
         {
-          "id": 51,
+          "id": 78,
           "produto_id": "lavadora-de-alta-pressao-compacta-wap-wl-1800",
           "marketplace": "Shopee",
           "preco": 382.9,
@@ -342,12 +342,12 @@ window.__OFERTAS_DATA__ = {
           "link_afiliado": "https://s.shopee.com.br/3VmflClKRj",
           "vendedor": null,
           "frete_info": null,
-          "coletado_em": "2026-12-17T14:13:30+00:00",
+          "coletado_em": "2026-12-17T20:25:18+00:00",
           "ativa": 1
         }
       ],
       "melhor_oferta": {
-        "id": 50,
+        "id": 77,
         "produto_id": "lavadora-de-alta-pressao-compacta-wap-wl-1800",
         "marketplace": "Mercado Livre",
         "preco": 309.0,
@@ -356,7 +356,7 @@ window.__OFERTAS_DATA__ = {
         "link_afiliado": "https://meli.la/1WgFtzK",
         "vendedor": null,
         "frete_info": null,
-        "coletado_em": "2026-12-17T13:24:00+00:00",
+        "coletado_em": "2026-12-17T20:25:15+00:00",
         "ativa": 1
       },
       "maior_preco": 382.9,
