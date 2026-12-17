@@ -410,10 +410,13 @@ def _send_shopee_suggestions_if_missing(
     rows: list[list[dict[str, str]]] = []
     for idx, it in enumerate(matches):
         preco_txt = format_brl(it["preco_min"])
+        link = it.get("offer_link") or it.get("product_link") or ""
         lines.append(f"<b>{idx + 1})</b> {html.escape(it['nome'])}")
         lines.append(
             f"   💰 <b>{preco_txt}</b> • 🛒 {it['vendas']} vendas • ⭐ {it['nota']:.1f} • Comissão {it['comissao_pct']:.1f}%"
         )
+        if link:
+            lines.append(f'   🔗 <a href="{html.escape(str(link), quote=True)}">Ver oferta na Shopee</a>')
         lines.append("")
         rows.append(
             [
@@ -432,6 +435,7 @@ def _send_shopee_suggestions_if_missing(
         admin_chat_id,
         "\n".join(lines),
         reply_markup={"inline_keyboard": rows},
+        disable_preview=True,
     )
 
 
