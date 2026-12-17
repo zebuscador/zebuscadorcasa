@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-17T22:01:13+00:00",
+  "gerado_em": "2026-12-17T22:06:22+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -17,19 +17,19 @@
       "notas": null,
       "is_exemplo": false,
       "criado_em": "2026-12-17T14:41:58+00:00",
-      "atualizado_em": "2026-12-17T20:43:15+00:00",
+      "atualizado_em": "2026-12-17T22:05:50+00:00",
       "ofertas": [
         {
-          "id": 89,
+          "id": 90,
           "produto_id": "parafusadeira-e-furadeira-de-impacto-3-8-wap",
           "marketplace": "Mercado Livre",
-          "preco": 158.9,
+          "preco": 179.79,
           "preco_anterior": 179.79,
           "cupom": null,
           "link_afiliado": "https://meli.la/1jKeR8C",
           "vendedor": null,
-          "frete_info": null,
-          "coletado_em": "2026-12-17T20:43:15+00:00",
+          "frete_info": "R$ 174,40 no Pix",
+          "coletado_em": "2026-12-17T22:05:50+00:00",
           "ativa": 1
         },
         {
@@ -47,21 +47,21 @@
         }
       ],
       "melhor_oferta": {
-        "id": 89,
+        "id": 90,
         "produto_id": "parafusadeira-e-furadeira-de-impacto-3-8-wap",
         "marketplace": "Mercado Livre",
-        "preco": 158.9,
+        "preco": 179.79,
         "preco_anterior": 179.79,
         "cupom": null,
         "link_afiliado": "https://meli.la/1jKeR8C",
         "vendedor": null,
-        "frete_info": null,
-        "coletado_em": "2026-12-17T20:43:15+00:00",
+        "frete_info": "R$ 174,40 no Pix",
+        "coletado_em": "2026-12-17T22:05:50+00:00",
         "ativa": 1
       },
       "maior_preco": 219.0,
-      "economia_reais": 60.1,
-      "economia_pct": 27.4,
+      "economia_reais": 39.21,
+      "economia_pct": 17.9,
       "menor_historico": null,
       "media_historica": null,
       "total_registros_historico": 2,
