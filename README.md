@@ -12,18 +12,18 @@ Operação enxuta e de custo **R$ 0** para garimpar ofertas reais e cupons, comp
 ## Estrutura do Projeto
 
 - `src/` — módulos Python da operação e automação:
-  - `config.py`, `db.py` — configuração, leitura de `.env` e banco SQLite (`produtos`, `ofertas`, `historico_precos`, `cupons`, `publicacoes`, `bot_state`)
-  - `link_extractor.py` — resolve links curtos (`meli.la`, `s.shopee.com.br`, `onelink.me`) e extrai nome, preço (quando exposto), imagem e SKU
+  - `config.py`, `db.py` — configuração, leitura de `.env` e banco SQLite (`produtos`, `ofertas`, `historico_precos`, `cupons`, `campanhas`, `publicacoes`, `bot_state`)
+  - `link_extractor.py` — resolve links curtos (`meli.la`, `s.shopee.com.br`, `onelink.me`), extrai nome/preço/imagem/SKU e valida links pessoais de afiliado com `resolve_url_hops` e `classify_affiliate_link` (trava anti-`bit.ly` e links genéricos)
   - `scoring.py` — motor de Score 0–100 (Spread 45 + Cobertura 20 + Histórico multi-dia 25 + Atratividade 10)
   - `browser_researcher.py` — pesquisa assistida via Chrome/Edge local (`Playwright`) com respeito a bloqueios anti-bot
-  - `coupon_parser.py` — parser de cupons encaminhados (Telegram ML/Shopee e WhatsApp Magalu) e mensagens rápidas de ofertas
+  - `coupon_parser.py` — parser de cupons encaminhados (Telegram ML/Shopee e WhatsApp Magalu), mensagens rápidas de ofertas, campanhas de loja (`/loja`), detecção automática de anúncios encaminhados sem cupom e edição (`parse_store_campaign_message`, `parse_forwarded_campaign_message`, `parse_campaign_edit_payload`)
   - `price_updater.py` — atualização diária de preços monitoráveis e gravação automática de histórico
-  - `shopee_api.py` — cliente oficial plug-and-play da Shopee Affiliate Open API (GraphQL Brasil)
+  - `shopee_api.py` — cliente oficial plug-and-play da Shopee Affiliate Open API (GraphQL Brasil), busca inteligente Marca + SKU com espaço, retry automático (`error [10000]: System Error`), conversão automática de links (`convert_shopee_url_to_affiliate`) e diagnóstico detalhado
   - `card_gen.py`, `content_gen.py` — gera `card_telegram.png` (16:9 com foto do produto), `card_feed.png` (4:5), `card_story.png` (9:16), mensagens e roteiro de vídeo
-  - `telegram_publisher.py`, `telegram_bot.py` — publicador no canal com botões inline e assistente privado (`@zebuscadorcasabot`) travado por `TELEGRAM_ADMIN_USER_ID`
-  - `build_site.py`, `pipeline.py`, `cli.py` — exportação do site, ciclo diário completo (`run-cycle`) e CLI unificada
-- `site/` — comparador estático (comparativos + seção **Cupons ativos do dia**) publicado automaticamente via `.github/workflows/pages.yml`
-- `scripts/` — utilitários PowerShell (`iniciar_bot.ps1`, `instalar_agendamento.ps1`)
+  - `telegram_publisher.py`, `telegram_bot.py` — publicador no canal com botões inline e assistente privado (`@zebuscadorcasabot`) travado por `TELEGRAM_ADMIN_USER_ID`, com gestão de produtos, cupons (trava anti-`bit.ly` + `/link_cupom`), campanhas de loja (`/loja`, `/lojas`, `/editar_loja`, `/apagar_lojas`, Reply), `/buscar_shopee`, link `Ver oferta na Shopee`, `/subir_site`, `/ciclo` com `git_push=True`, logs no terminal/chat e `/ajuda` com exemplos
+  - `build_site.py`, `pipeline.py`, `cli.py` — exportação segura do site (sanitizando links genéricos), ciclo diário completo (`run-cycle`), `publish_site_to_github` e CLI unificada
+- `site/` — comparador estático (**Comparativos do dia**, **Lojas e campanhas em oferta** e **Cupons ativos do dia**) publicado automaticamente via `.github/workflows/pages.yml` (jobs separados `build` + `deploy` em Node.js 24)
+- `scripts/` — utilitários Windows (`iniciar_bot.bat` recomendado para atalho, `iniciar_bot.ps1` e `instalar_agendamento.ps1`)
 - `data/` — `seed_produtos.json` e arquivos locais ignorados no Git (`ofertas.db`, `pesquisas/`)
 - `output/` — cards PNG e textos gerados por produto (ignorado no Git)
 - `brand/` — guia de marca, identidade visual e histórico de decisões
@@ -49,16 +49,19 @@ Copy-Item .env.example .env
 ## Fluxo Diário de Operação
 
 ### 1. Pelo Assistente Privado no Telegram (`@zebuscadorcasabot`)
-Ligue o bot no terminal da pasta do projeto (recomendado no Windows sem alterar `ExecutionPolicy`):
+Ligue o bot pelo atalho `scripts\iniciar_bot.bat` ou direto no terminal da pasta do projeto (recomendado no Windows sem alterar `ExecutionPolicy`):
 
 ```powershell
 .venv\Scripts\python.exe -m src.cli bot
 ```
 
+*(Sempre que houver atualização no código do bot, feche a janela do terminal e abra novamente o `iniciar_bot.bat`.)*
+
 No chat privado do `@zebuscadorcasabot` (travado pelo `TELEGRAM_ADMIN_USER_ID` do `.env`):
-- **Encaminhe ou cole mensagens de cupom** (ML, Shopee, WhatsApp Magalu) → salva automaticamente no SQLite.
-- **Envie links juntos ou 1 por vez:** cole todas as lojas na mesma mensagem, ou use `/novo [categoria]` para mandar uma loja por vez e `/fechar` ao terminar, ou **Responda (Reply)** à prévia de um produto já salvo com outro link para juntar tudo no mesmo comparativo. Ao enviar um link do Mercado Livre ou Magalu sem Shopee, o bot já busca opções correspondentes na **Shopee Open API** para adicionar com **1 clique**.
-- **Comandos no chat:** `/ajuda`, `/novo`, `/fechar`, `/cancelar`, `/cupons`, `/postar_cupons [ml|shopee|magalu]`, `/apagar_cupons`, `/produtos`, `/apagar`, `/atualizar`, `/shopee <busca>`, `/ciclo`, `/publicar <slug>`, `/meu_id`.
+- **Encaminhe ou cole mensagens de cupom** (ML, Shopee, WhatsApp Magalu) → salva automaticamente no SQLite. Links genéricos (`bit.ly`) são **bloqueados** de vazar para o canal/site (use `/link_cupom CODIGO https://meli.la/...` para plugar seu link do ML; links da Shopee são convertidos automaticamente pela API).
+- **Encaminhe anúncios de promoção de loja inteira sem cupom** (ex.: WAP) ou use `/loja Título | Desconto | https://meli.la/...` → o bot extrai o texto completo do anúncio, bloqueia `bit.ly` e finaliza ao responder (Reply) com o seu `meli.la/...`, permitindo publicar no Telegram e exibir no site (e editar depois via Reply ou `/editar_loja`).
+- **Envie links de produto juntos ou 1 por vez:** cole todas as lojas na mesma mensagem, ou use `/novo [categoria]` para mandar uma loja por vez e `/fechar` ao terminar, ou **Responda (Reply)** à prévia de um produto já salvo com outro link para juntar tudo no mesmo comparativo. Ao enviar um link do Mercado Livre ou Magalu sem Shopee, o bot busca opções correspondentes na **Shopee Open API** com link `Ver oferta na Shopee` e botão de adicionar em **1 clique**.
+- **Comandos no chat:** `/ajuda`, `/novo`, `/fechar`, `/cancelar`, `/loja`, `/lojas`, `/editar_loja`, `/apagar_lojas`, `/cupons`, `/link_cupom`, `/postar_cupons [ml|shopee|magalu]`, `/apagar_cupons`, `/produtos`, `/apagar`, `/publicar <slug>`, `/shopee <busca>`, `/buscar_shopee [slug]`, `/atualizar`, `/subir_site`, `/ciclo`, `/meu_id`.
 
 ### 2. Comandos Principais da CLI
 

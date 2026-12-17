@@ -22,23 +22,35 @@
   - **Shopee:** conta criada com `zebuscador@gmail.com` + **Shopee Affiliate Open API ATIVA e validada** no `.env` (`check-shopee`, `shopee-search`, `shopee-shortlink`, preço/foto automáticos via link, `/shopee` no bot e atualização diária no `run-cycle`); canais oficiais de nicho no Telegram adicionados.
   - **Magalu (Parceiro/Influenciador):** e-mail alterado para `zebuscador@gmail.com`, vitrine confirmada como `Zebuscador` (`https://www.magazinevoce.com.br/magazinezebuscador/`), bio ajustada e canal oficial de ofertas no WhatsApp adicionado.
   - **Amazon Associados (Etapa 2):** reservado para após ~10 comparativos reais e publicação do site comparador.
-- **Operação & Automação (Fases 1, 2 e 3 concluídas):**
-  - **Bot privado travado e testado:** `@zebuscadorcasabot` configurado no `.env` (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_ADMIN_USER_ID`), validado como administrador de `@zebuscadorcasa`, com envio de cupons, cadastro rápido, modo montagem (`/novo` → 1 loja por vez → `/fechar`), junção por **Reply** à prévia, **sugestão automática da Shopee em 1 clique** ao enviar links do ML/Magalu e exclusão rápida via botões (`/apagar`, `/apagar_cupons`).
+- **Operação & Automação (Fases 1, 2 e 3 + ChatOps concluídas — atualizado em 17/12/2026):**
+  - **Bot privado travado e completo (`@zebuscadorcasabot`):** configurado no `.env` (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_ADMIN_USER_ID`), administrador de `@zebuscadorcasa`, ligado via `scripts/iniciar_bot.bat` (atalho Windows). Inclui:
+    - Cadastro rápido multi-loja ou 1 por vez (`/novo` → `/fechar` ou **Reply** à prévia) e exclusão em 1–2 toques (`/apagar`, `/apagar_cupons`, `/apagar_lojas`).
+    - **Sugestão automática Shopee em 1 clique:** busca inteligente **Marca + SKU com espaço** (ex.: `wap wl 1800`), retry automático para `error [10000]: System Error`, link clicável `Ver oferta na Shopee` para conferir características, `/buscar_shopee [slug]` e logs no console do terminal e no chat do Telegram.
+    - **Trava anti-`bit.ly` e conversão automática Shopee:** links genéricos de canais oficiais nunca vazam para o canal ou `site/data/` (`classify_affiliate_link` + sanitização no `build_site.py`); cupons do ML usam `/link_cupom CODIGO https://meli.la/...` e links da Shopee são convertidos automaticamente para o link curto pessoal via Open API.
+    - **Campanhas de loja inteira / vitrine:** `/loja`, `/lojas`, `/editar_loja` (ou **Reply** na prévia da campanha) e `/apagar_lojas`, além de detecção automática de anúncios encaminhados sem cupom preservando o texto criativo completo (com finalização por Reply enviando o `meli.la/...`).
+    - **Publicação direta do Telegram para o site:** `/subir_site` (publica `site/data` no GitHub na hora sem rechecar preços) e `/ciclo` (atualiza preços + regera site + `git_push=True`); `/ajuda` inclui exemplos prontos para copiar.
   - **Padrão visual aprovado para Telegram:** `card_telegram.png` (16:9, `1200×675`, foto real do produto à esquerda, comparativo com fonte grande à direita e barra de economia sem espaço morto) + legenda limpa em blocos + botões inline clicáveis (`inline_keyboard`).
-  - **Site Comparador NO AR no GitHub Pages:** repositório público `https://github.com/zebuscador/zebuscadorcasa`, publicado automaticamente via `.github/workflows/pages.yml` em **`https://zebuscador.github.io/zebuscadorcasa/`**, exibindo comparativos reais e a seção **"Cupons ativos do dia"** com botão de copiar.
-  - **Automação completa (Fases 1, 2 e 3):** `link_extractor`, `scoring` (Score 0–100: Spread 45, Cobertura 20, Histórico 25 com 2+ dias reais, Atratividade 10), `browser_researcher`, `coupon_parser`, `price_updater`, `telegram_bot`, `shopee_api` (**conectada e ativa**), `pipeline` (`run-cycle`) e scripts Windows (`scripts/`).
+  - **Site Comparador NO AR no GitHub Pages (`https://zebuscador.github.io/zebuscadorcasa/`):**
+    - Subtítulo atualizado: *"Buscamos os melhores preços disponíveis."*
+    - 3 seções dinâmicas: **Comparativos do dia**, **Lojas e campanhas em oferta** (com quebra de linha `white-space: pre-line` e cupom opcional) e **Cupons ativos do dia** (com botão de copiar).
+    - Seção **Transparência e como funciona** com caixas sempre abertas e apenas 2 blocos: links de afiliado (sem iniciar com "Sim", destacando descontos exclusivos) e variação dinâmica de preços (removida a caixa que explicava o método de comparação).
+    - Deploy automatizado em `.github/workflows/pages.yml` com jobs separados `build` + `deploy` (`needs: build`) e actions nativas Node.js 24 (`checkout@v7`, `configure-pages@v6`, `upload-pages-artifact@v5`, `deploy-pages@v5`), validado com sucesso no GitHub Actions.
+  - **Automação completa:** `link_extractor`, `scoring` (Score 0–100: Spread 45, Cobertura 20, Histórico 25 com 2+ dias reais, Atratividade 10), `browser_researcher`, `coupon_parser`, `price_updater`, `telegram_bot`, `shopee_api` (**conectada e ativa**), `pipeline` (`run-cycle` + `publish_site_to_github`) e scripts Windows (`scripts/`).
 - **Decisões técnicas e operacionais registradas:**
   - Mercado Livre (`meli.la`) expõe nome, preço ao vivo e imagem via OpenGraph sem navegador (URL social mantida como `jfelix` por limitação do ML no mesmo CPF).
+  - **Regra crítica para links de canais oficiais (`bit.ly`):** links `bit.ly` dos canais do Telegram (mesmo quando a URL final contém `is_affiliate=true`) são genéricos e **não possuem sua tag pessoal de afiliado**. Sempre abrir logado e gerar o `meli.la/...` no ML ou deixar a Shopee API converter; o bot e `build_site.py` reforçam essa trava automaticamente.
+  - **Estratégia "Isca + Vitrine" para promoções de loja inteira:** filtrar rigorosamente pelo nicho Casa, Cozinha & Eletroportáteis (ignorar lojas fora do nicho como cosméticos/skincare) e combinar 1 publicação/card da loja (`/loja` ou anúncio encaminhado) com 2–3 produtos campeões da marca comparados com a Shopee.
   - Shopee e Magalu não expõem preço em HTTP simples; não automatizar login/geração de link logado no ML/Magalu nem tentar contornar bloqueios anti-bot ou CAPTCHAs.
-  - No Windows PowerShell padrão (sem liberar `ExecutionPolicy` para `.ps1`), ligar o bot diretamente com `.venv\Scripts\python.exe -m src.cli bot`.
+  - No Windows, ligar o bot via `scripts\iniciar_bot.bat` (ou `.venv\Scripts\python.exe -m src.cli bot`) e lembrar de fechar e reabrir a janela após atualizar o código do bot.
   - Regra de verdade histórica: média histórica e selo *"Menor histórico"* só são exibidos após **2 ou mais dias distintos** de coleta no SQLite.
   - **Estratégia de curadoria (Pipeline em 2 motores):** **Motor 1** com carteira fixa de 15–30 campeões de busca (histórico real, tráfego perene e aprovação na Amazon); **Motor 2** com giro geral de cupons usando link de campanha + 1 a 3 destaques cirúrgicos onde o cupom e seu teto de desconto geram economia real.
 
-### Próximos passos (etapa de operação)
-1. Adicionar `https://zebuscador.github.io/zebuscadorcasa/` na bio do Instagram `@zebuscadorcasa` (junto com `https://t.me/zebuscadorcasa`) para liberar os títulos dos links.
-2. Cadastrar mais 3 a 8 produtos reais comparando 2–3 lojas pelo `@zebuscadorcasabot` e sincronizar o site com `.venv\Scripts\python.exe -m src.cli run-cycle --push`.
-3. *(Opcional)* Ativar agendamento diário no Windows (`scripts/instalar_agendamento.ps1`) e, após ~10 comparativos reais, aplicar na **Amazon Associados** (Etapa 2).
-4. **Backlog de melhoria:** implementar cálculo automático de **"preço final já com o cupom aplicado"** nos cards PNG, mensagens do Telegram e site comparador.
+### Próximos passos (organizado para continuar em novo chat)
+1. Adicionar `https://zebuscador.github.io/zebuscadorcasa/` na bio do Instagram `@zebuscadorcasa` (junto com `https://t.me/zebuscadorcasa`).
+2. Cadastrar ~10 comparativos reais (ML + Shopee/Magalu) pelo `@zebuscadorcasabot`, publicar no canal e sincronizar o site com `/subir_site` (ou `.venv\Scripts\python.exe -m src.cli run-cycle --push`) para solicitar aprovação na **Amazon Associados** (Etapa 2).
+3. **Backlog de melhoria:** implementar cálculo automático de **"preço final já com o cupom aplicado"** nos cards PNG, mensagens do Telegram e site comparador.
+4. *(Opcional)* Ativar agendamento diário no Windows (`scripts/instalar_agendamento.ps1`).
+5. *(Opcional)* Ajustar layout/exibição da seção **"Lojas e campanhas em oferta"** no site conforme resultados dos primeiros testes reais.
 
 ---
 
