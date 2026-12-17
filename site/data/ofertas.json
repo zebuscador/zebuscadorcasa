@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-17T19:03:45+00:00",
+  "gerado_em": "2026-12-17T19:18:13+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -7,6 +7,66 @@
     "telegram": "https://t.me/zebuscadorcasa"
   },
   "produtos": [
+    {
+      "id": "parafusadeira-furadeira-sem-fio-12v-wap-bpf",
+      "nome": "Parafusadeira Furadeira Sem Fio 12V WAP BPF 12K3 Kit Maleta",
+      "categoria": "Casa & Cozinha",
+      "marca": null,
+      "destaque": null,
+      "imagem_url": "https://http2.mlstatic.com/D_NQ_NP_657893-MLA99503296368_112025-P.webp",
+      "notas": null,
+      "is_exemplo": false,
+      "criado_em": "2026-12-17T19:15:36+00:00",
+      "atualizado_em": "2026-12-17T19:17:15+00:00",
+      "ofertas": [
+        {
+          "id": 62,
+          "produto_id": "parafusadeira-furadeira-sem-fio-12v-wap-bpf",
+          "marketplace": "Shopee",
+          "preco": 149.0,
+          "preco_anterior": null,
+          "cupom": null,
+          "link_afiliado": "https://s.shopee.com.br/60U17VOhbQ",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-17T19:17:15+00:00",
+          "ativa": 1
+        },
+        {
+          "id": 61,
+          "produto_id": "parafusadeira-furadeira-sem-fio-12v-wap-bpf",
+          "marketplace": "Mercado Livre",
+          "preco": 159.0,
+          "preco_anterior": null,
+          "cupom": null,
+          "link_afiliado": "https://meli.la/17FWrGV",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-17T19:15:36+00:00",
+          "ativa": 1
+        }
+      ],
+      "melhor_oferta": {
+        "id": 62,
+        "produto_id": "parafusadeira-furadeira-sem-fio-12v-wap-bpf",
+        "marketplace": "Shopee",
+        "preco": 149.0,
+        "preco_anterior": null,
+        "cupom": null,
+        "link_afiliado": "https://s.shopee.com.br/60U17VOhbQ",
+        "vendedor": null,
+        "frete_info": null,
+        "coletado_em": "2026-12-17T19:17:15+00:00",
+        "ativa": 1
+      },
+      "maior_preco": 159.0,
+      "economia_reais": 10.0,
+      "economia_pct": 6.3,
+      "menor_historico": null,
+      "media_historica": null,
+      "total_registros_historico": 2,
+      "eh_menor_historico": false
+    },
     {
       "id": "extratora-e-higienizadora-portatil-wap-spot",
       "nome": "Extratora e Higienizadora Portátil WAP Spot Cleaner W2 1600W - Pulveriza, Esfrega e Extrai",
