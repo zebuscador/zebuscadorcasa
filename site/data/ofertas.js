@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-17T22:14:19+00:00",
+  "gerado_em": "2026-12-18T03:37:11+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -383,5 +383,23 @@ window.__OFERTAS_DATA__ = {
       "atualizado_em": "2026-12-17T13:05:21+00:00"
     }
   ],
-  "cupons": []
+  "cupons": [
+    {
+      "id": 5,
+      "marketplace": "Mercado Livre",
+      "codigo": "CUPOMNAHORA",
+      "desconto_texto": "25% OFF",
+      "compra_minima": "R$1",
+      "desconto_maximo": "R$500",
+      "validade": "01/01",
+      "link": "https://meli.la/1qZCN1W",
+      "origem": "Telegram/WhatsApp",
+      "observacoes": null,
+      "ativo": 1,
+      "criado_em": "2026-12-18T03:27:27+00:00",
+      "atualizado_em": "2026-12-18T03:36:37+00:00",
+      "titulo": "Várias Categorias",
+      "expira_em": "2027-01-01"
+    }
+  ]
 };
