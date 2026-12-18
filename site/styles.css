@@ -552,6 +552,14 @@ main {
   color: var(--ambar);
 }
 
+.coupon-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--carvao);
+}
+
 .coupon-code-row {
   display: flex;
   flex-wrap: wrap;

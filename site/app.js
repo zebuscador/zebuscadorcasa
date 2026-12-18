@@ -469,6 +469,10 @@
       }
       card.appendChild(top);
 
+      if (cupom.titulo) {
+        card.appendChild(createEl("p", "coupon-title", cupom.titulo));
+      }
+
       const codeRow = createEl("div", "coupon-code-row");
       const codeId = "coupon-code-" + idx;
       const codeEl = createEl("code", "coupon-code", cupom.codigo);
@@ -495,17 +499,20 @@
       const rules = [];
       if (cupom.compra_minima) rules.push("Compra mín.: " + cupom.compra_minima);
       if (cupom.desconto_maximo) rules.push("Desc. máx.: " + cupom.desconto_maximo);
-      if (cupom.validade) rules.push("Válido até " + cupom.validade);
+      if (cupom.validade) {
+        const valStr = String(cupom.validade).trim();
+        rules.push(/^(?:somente|apenas|s[oó]|hoje)/i.test(valStr) ? "Válido " + valStr : "Válido até " + valStr);
+      }
       if (rules.length > 0) {
         card.appendChild(createEl("p", "coupon-meta", rules.join(" • ")));
       } else {
-        card.appendChild(createEl("p", "coupon-meta", "Aplicável em produtos elegíveis da loja."));
+        card.appendChild(createEl("p", "coupon-meta", "Aplicável na lista de produtos elegíveis."));
       }
 
       const footer = createEl("div", "coupon-footer");
       footer.appendChild(createEl("span", null, cupom.origem ? "Fonte oficial" : "Cupom monitorado"));
       if (cupom.link) {
-        const link = createEl("a", "coupon-link", "Ativar cupom");
+        const link = createEl("a", "coupon-link", "Ver produtos com cupom");
         link.href = cupom.link;
         link.target = "_blank";
         link.rel = "noopener noreferrer nofollow sponsored";
