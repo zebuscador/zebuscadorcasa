@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-18T14:30:20+00:00",
+  "gerado_em": "2026-12-18T14:39:41+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -7,6 +7,85 @@ window.__OFERTAS_DATA__ = {
     "telegram": "https://t.me/zebuscadorcasa"
   },
   "produtos": [
+    {
+      "id": "estacao-musculacao-aparelho-barra-fixa-150kg",
+      "nome": "Estação Musculação Aparelho Barra Fixa 150kg 5em1 Ajustável Preto Vermelho",
+      "categoria": "Casa & Cozinha",
+      "marca": null,
+      "destaque": null,
+      "imagem_url": "https://http2.mlstatic.com/D_NQ_NP_979167-MLB115701340811_082026-P.webp",
+      "notas": null,
+      "is_exemplo": false,
+      "criado_em": "2026-12-18T14:32:39+00:00",
+      "atualizado_em": "2026-12-18T14:36:52+00:00",
+      "ofertas": [
+        {
+          "id": 94,
+          "produto_id": "estacao-musculacao-aparelho-barra-fixa-150kg",
+          "marketplace": "Mercado Livre",
+          "preco": 496.0,
+          "preco_anterior": null,
+          "cupom": "CUPOMNAHORA",
+          "link_afiliado": "https://meli.la/1qWgnkZ",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-18T14:32:39+00:00",
+          "ativa": 1,
+          "preco_final": 372.0,
+          "cupom_info": {
+            "id": 5,
+            "codigo": "CUPOMNAHORA",
+            "marketplace": "Mercado Livre",
+            "titulo": "Várias Categorias",
+            "desconto_texto": "25% OFF",
+            "compra_minima": "R$1",
+            "desconto_maximo": "R$500",
+            "validade": "01/01",
+            "expira_em": "2027-01-01",
+            "aplicavel": true,
+            "desconto_reais": 124.0,
+            "preco_com_cupom": 372.0,
+            "motivo_nao_aplicavel": null
+          }
+        }
+      ],
+      "melhor_oferta": {
+        "id": 94,
+        "produto_id": "estacao-musculacao-aparelho-barra-fixa-150kg",
+        "marketplace": "Mercado Livre",
+        "preco": 496.0,
+        "preco_anterior": null,
+        "cupom": "CUPOMNAHORA",
+        "link_afiliado": "https://meli.la/1qWgnkZ",
+        "vendedor": null,
+        "frete_info": null,
+        "coletado_em": "2026-12-18T14:32:39+00:00",
+        "ativa": 1,
+        "preco_final": 372.0,
+        "cupom_info": {
+          "id": 5,
+          "codigo": "CUPOMNAHORA",
+          "marketplace": "Mercado Livre",
+          "titulo": "Várias Categorias",
+          "desconto_texto": "25% OFF",
+          "compra_minima": "R$1",
+          "desconto_maximo": "R$500",
+          "validade": "01/01",
+          "expira_em": "2027-01-01",
+          "aplicavel": true,
+          "desconto_reais": 124.0,
+          "preco_com_cupom": 372.0,
+          "motivo_nao_aplicavel": null
+        }
+      },
+      "maior_preco": 372.0,
+      "economia_reais": 0.0,
+      "economia_pct": 0.0,
+      "menor_historico": null,
+      "media_historica": null,
+      "total_registros_historico": 1,
+      "eh_menor_historico": false
+    },
     {
       "id": "ducha-higienica-luxo-metal-preto-fosco-quadrada",
       "nome": "Ducha Higiênica Luxo Metal Preto Fosco Quadrada Mangueira 1.2m",
