@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-18T05:59:21+00:00",
+  "gerado_em": "2026-12-18T14:30:20+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -7,6 +7,85 @@
     "telegram": "https://t.me/zebuscadorcasa"
   },
   "produtos": [
+    {
+      "id": "ducha-higienica-luxo-metal-preto-fosco-quadrada",
+      "nome": "Ducha Higiênica Luxo Metal Preto Fosco Quadrada Mangueira 1.2m",
+      "categoria": "Casa & Cozinha",
+      "marca": null,
+      "destaque": null,
+      "imagem_url": "https://http2.mlstatic.com/D_NQ_NP_741575-MLA95698113062_102025-P.webp",
+      "notas": null,
+      "is_exemplo": false,
+      "criado_em": "2026-12-18T14:23:21+00:00",
+      "atualizado_em": "2026-12-18T14:29:42+00:00",
+      "ofertas": [
+        {
+          "id": 93,
+          "produto_id": "ducha-higienica-luxo-metal-preto-fosco-quadrada",
+          "marketplace": "Mercado Livre",
+          "preco": 55.89,
+          "preco_anterior": null,
+          "cupom": "CUPOMNAHORA",
+          "link_afiliado": "https://meli.la/1fwpHJR",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-18T14:23:21+00:00",
+          "ativa": 1,
+          "preco_final": 41.92,
+          "cupom_info": {
+            "id": 5,
+            "codigo": "CUPOMNAHORA",
+            "marketplace": "Mercado Livre",
+            "titulo": "Várias Categorias",
+            "desconto_texto": "25% OFF",
+            "compra_minima": "R$1",
+            "desconto_maximo": "R$500",
+            "validade": "01/01",
+            "expira_em": "2027-01-01",
+            "aplicavel": true,
+            "desconto_reais": 13.97,
+            "preco_com_cupom": 41.92,
+            "motivo_nao_aplicavel": null
+          }
+        }
+      ],
+      "melhor_oferta": {
+        "id": 93,
+        "produto_id": "ducha-higienica-luxo-metal-preto-fosco-quadrada",
+        "marketplace": "Mercado Livre",
+        "preco": 55.89,
+        "preco_anterior": null,
+        "cupom": "CUPOMNAHORA",
+        "link_afiliado": "https://meli.la/1fwpHJR",
+        "vendedor": null,
+        "frete_info": null,
+        "coletado_em": "2026-12-18T14:23:21+00:00",
+        "ativa": 1,
+        "preco_final": 41.92,
+        "cupom_info": {
+          "id": 5,
+          "codigo": "CUPOMNAHORA",
+          "marketplace": "Mercado Livre",
+          "titulo": "Várias Categorias",
+          "desconto_texto": "25% OFF",
+          "compra_minima": "R$1",
+          "desconto_maximo": "R$500",
+          "validade": "01/01",
+          "expira_em": "2027-01-01",
+          "aplicavel": true,
+          "desconto_reais": 13.97,
+          "preco_com_cupom": 41.92,
+          "motivo_nao_aplicavel": null
+        }
+      },
+      "maior_preco": 41.92,
+      "economia_reais": 0.0,
+      "economia_pct": 0.0,
+      "menor_historico": null,
+      "media_historica": null,
+      "total_registros_historico": 1,
+      "eh_menor_historico": false
+    },
     {
       "id": "banheira-de-imersao-freestanding-acrilico",
       "nome": "Banheira De Imersão Freestanding Acrílico Tubrax - Nab0004 Branco",
