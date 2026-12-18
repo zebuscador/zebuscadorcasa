@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-18T14:39:41+00:00",
+  "gerado_em": "2026-12-18T14:46:50+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -7,6 +7,85 @@ window.__OFERTAS_DATA__ = {
     "telegram": "https://t.me/zebuscadorcasa"
   },
   "produtos": [
+    {
+      "id": "mesa-inox-150x50-2p-bancada-manipulacao-cozinha",
+      "nome": "Mesa Inox 150x50 2p Bancada Manipulação Cozinha Industrial",
+      "categoria": "Casa & Cozinha",
+      "marca": null,
+      "destaque": null,
+      "imagem_url": "https://http2.mlstatic.com/D_NQ_NP_828741-MLB108100948944_032026-P.webp",
+      "notas": null,
+      "is_exemplo": false,
+      "criado_em": "2026-12-18T14:45:36+00:00",
+      "atualizado_em": "2026-12-18T14:46:19+00:00",
+      "ofertas": [
+        {
+          "id": 95,
+          "produto_id": "mesa-inox-150x50-2p-bancada-manipulacao-cozinha",
+          "marketplace": "Mercado Livre",
+          "preco": 1499.0,
+          "preco_anterior": null,
+          "cupom": "CUPOMNAHORA",
+          "link_afiliado": "https://meli.la/168EAEf",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-18T14:45:36+00:00",
+          "ativa": 1,
+          "preco_final": 1124.25,
+          "cupom_info": {
+            "id": 5,
+            "codigo": "CUPOMNAHORA",
+            "marketplace": "Mercado Livre",
+            "titulo": "Várias Categorias",
+            "desconto_texto": "25% OFF",
+            "compra_minima": "R$1",
+            "desconto_maximo": "R$500",
+            "validade": "01/01",
+            "expira_em": "2027-01-01",
+            "aplicavel": true,
+            "desconto_reais": 374.75,
+            "preco_com_cupom": 1124.25,
+            "motivo_nao_aplicavel": null
+          }
+        }
+      ],
+      "melhor_oferta": {
+        "id": 95,
+        "produto_id": "mesa-inox-150x50-2p-bancada-manipulacao-cozinha",
+        "marketplace": "Mercado Livre",
+        "preco": 1499.0,
+        "preco_anterior": null,
+        "cupom": "CUPOMNAHORA",
+        "link_afiliado": "https://meli.la/168EAEf",
+        "vendedor": null,
+        "frete_info": null,
+        "coletado_em": "2026-12-18T14:45:36+00:00",
+        "ativa": 1,
+        "preco_final": 1124.25,
+        "cupom_info": {
+          "id": 5,
+          "codigo": "CUPOMNAHORA",
+          "marketplace": "Mercado Livre",
+          "titulo": "Várias Categorias",
+          "desconto_texto": "25% OFF",
+          "compra_minima": "R$1",
+          "desconto_maximo": "R$500",
+          "validade": "01/01",
+          "expira_em": "2027-01-01",
+          "aplicavel": true,
+          "desconto_reais": 374.75,
+          "preco_com_cupom": 1124.25,
+          "motivo_nao_aplicavel": null
+        }
+      },
+      "maior_preco": 1124.25,
+      "economia_reais": 0.0,
+      "economia_pct": 0.0,
+      "menor_historico": null,
+      "media_historica": null,
+      "total_registros_historico": 1,
+      "eh_menor_historico": false
+    },
     {
       "id": "estacao-musculacao-aparelho-barra-fixa-150kg",
       "nome": "Estação Musculação Aparelho Barra Fixa 150kg 5em1 Ajustável Preto Vermelho",
