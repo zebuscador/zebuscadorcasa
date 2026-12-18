@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-18T05:50:32+00:00",
+  "gerado_em": "2026-12-18T05:59:21+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -17,7 +17,7 @@ window.__OFERTAS_DATA__ = {
       "notas": null,
       "is_exemplo": false,
       "criado_em": "2026-12-18T03:39:55+00:00",
-      "atualizado_em": "2026-12-18T03:42:17+00:00",
+      "atualizado_em": "2026-12-18T05:57:13+00:00",
       "ofertas": [
         {
           "id": 91,
@@ -25,14 +25,28 @@ window.__OFERTAS_DATA__ = {
           "marketplace": "Mercado Livre",
           "preco": 2425.0,
           "preco_anterior": null,
-          "cupom": null,
+          "cupom": "CUPOMNAHORA",
           "link_afiliado": "https://meli.la/25ccJqU",
           "vendedor": null,
           "frete_info": null,
           "coletado_em": "2026-12-18T03:39:55+00:00",
           "ativa": 1,
-          "preco_final": 2425.0,
-          "cupom_info": null
+          "preco_final": 1925.0,
+          "cupom_info": {
+            "id": 5,
+            "codigo": "CUPOMNAHORA",
+            "marketplace": "Mercado Livre",
+            "titulo": "Várias Categorias",
+            "desconto_texto": "25% OFF",
+            "compra_minima": "R$1",
+            "desconto_maximo": "R$500",
+            "validade": "01/01",
+            "expira_em": "2027-01-01",
+            "aplicavel": true,
+            "desconto_reais": 500.0,
+            "preco_com_cupom": 1925.0,
+            "motivo_nao_aplicavel": null
+          }
         },
         {
           "id": 92,
@@ -56,18 +70,32 @@ window.__OFERTAS_DATA__ = {
         "marketplace": "Mercado Livre",
         "preco": 2425.0,
         "preco_anterior": null,
-        "cupom": null,
+        "cupom": "CUPOMNAHORA",
         "link_afiliado": "https://meli.la/25ccJqU",
         "vendedor": null,
         "frete_info": null,
         "coletado_em": "2026-12-18T03:39:55+00:00",
         "ativa": 1,
-        "preco_final": 2425.0,
-        "cupom_info": null
+        "preco_final": 1925.0,
+        "cupom_info": {
+          "id": 5,
+          "codigo": "CUPOMNAHORA",
+          "marketplace": "Mercado Livre",
+          "titulo": "Várias Categorias",
+          "desconto_texto": "25% OFF",
+          "compra_minima": "R$1",
+          "desconto_maximo": "R$500",
+          "validade": "01/01",
+          "expira_em": "2027-01-01",
+          "aplicavel": true,
+          "desconto_reais": 500.0,
+          "preco_com_cupom": 1925.0,
+          "motivo_nao_aplicavel": null
+        }
       },
       "maior_preco": 2441.62,
-      "economia_reais": 16.62,
-      "economia_pct": 0.7,
+      "economia_reais": 516.62,
+      "economia_pct": 21.2,
       "menor_historico": null,
       "media_historica": null,
       "total_registros_historico": 2,
