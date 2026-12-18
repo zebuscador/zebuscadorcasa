@@ -336,7 +336,23 @@
     return list;
   }
 
-  function renderCard(prod) {
+  function getProductImageCandidates(url) {
+    const clean = String(url || "").trim();
+    if (!/^https?:\/\//i.test(clean)) return [];
+    const candidates = [];
+    if (clean.toLowerCase().indexOf("mlstatic.com") !== -1) {
+      const upgraded = clean.replace(/-[PIVO]\.(webp|jpe?g)(\?.*)?$/i, "-F.$1$2");
+      if (upgraded && upgraded !== clean) {
+        candidates.push(upgraded);
+      }
+    }
+    if (candidates.indexOf(clean) === -1) {
+      candidates.push(clean);
+    }
+    return candidates;
+  }
+
+  function renderCard(prod, cardIndex) {
     const article = createEl("article", "card");
 
     const header = createEl("header");
@@ -351,6 +367,36 @@
       badges.appendChild(createEl("span", "badge badge-example", "EXEMPLO"));
     }
     header.appendChild(badges);
+
+    const imgCandidates = getProductImageCandidates(prod.imagem_url);
+    if (imgCandidates.length > 0) {
+      const mediaBox = createEl("div", "card-media");
+      const img = document.createElement("img");
+      img.className = "card-img";
+      img.alt = prod.nome || "Imagem do produto";
+      img.width = 360;
+      img.height = 210;
+      img.decoding = "async";
+      img.referrerPolicy = "no-referrer";
+      if (cardIndex === 0) {
+        img.fetchPriority = "high";
+      } else if (cardIndex >= 3) {
+        img.loading = "lazy";
+      }
+      let candIdx = 0;
+      img.addEventListener("error", function () {
+        candIdx += 1;
+        if (candIdx < imgCandidates.length) {
+          img.src = imgCandidates[candIdx];
+        } else {
+          mediaBox.remove();
+        }
+      });
+      img.src = imgCandidates[0];
+      mediaBox.appendChild(img);
+      header.appendChild(mediaBox);
+    }
+
     header.appendChild(createEl("h3", null, prod.nome));
     if (prod.notas) {
       header.appendChild(createEl("p", "card-notes", prod.notas));
@@ -555,8 +601,8 @@
         ? "Mostrando 1 comparativo ativo."
         : "Mostrando " + filtered.length + " comparativos ativos.";
 
-    filtered.forEach(function (prod) {
-      els.grid.appendChild(renderCard(prod));
+    filtered.forEach(function (prod, idx) {
+      els.grid.appendChild(renderCard(prod, idx));
     });
   }
 

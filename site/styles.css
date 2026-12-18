@@ -306,6 +306,33 @@ main {
   color: var(--ambar);
 }
 
+.card-media {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 210px;
+  padding: 0.75rem;
+  border-radius: 14px;
+  border: 1px solid var(--borda);
+  background-color: #ffffff;
+  overflow: hidden;
+}
+
+.card-img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+@container (max-width: 340px) {
+  .card-media {
+    height: 185px;
+  }
+}
+
 .card h3 {
   margin: 0;
   font-size: 1.15rem;
