@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-18T14:46:50+00:00",
+  "gerado_em": "2026-12-18T16:04:12+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -7,6 +7,100 @@
     "telegram": "https://t.me/zebuscadorcasa"
   },
   "produtos": [
+    {
+      "id": "mesa-de-jantar-redonda-90cm-em-madeira-ripada",
+      "nome": "Mesa De Jantar Redonda 90cm Em Madeira Ripada Mel Moderna Mel",
+      "categoria": "Casa & Cozinha",
+      "marca": null,
+      "destaque": null,
+      "imagem_url": "https://http2.mlstatic.com/D_NQ_NP_673434-MLB118138504423_092026-P.webp",
+      "notas": null,
+      "is_exemplo": false,
+      "criado_em": "2026-12-18T14:47:42+00:00",
+      "atualizado_em": "2026-12-18T16:00:04+00:00",
+      "ofertas": [
+        {
+          "id": 96,
+          "produto_id": "mesa-de-jantar-redonda-90cm-em-madeira-ripada",
+          "marketplace": "Mercado Livre",
+          "preco": 771.26,
+          "preco_anterior": null,
+          "cupom": "CUPOMNAHORA",
+          "link_afiliado": "https://meli.la/1S4qmHE",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-18T14:47:43+00:00",
+          "ativa": 1,
+          "preco_final": 578.45,
+          "cupom_info": {
+            "id": 5,
+            "codigo": "CUPOMNAHORA",
+            "marketplace": "Mercado Livre",
+            "titulo": "Várias Categorias",
+            "desconto_texto": "25% OFF",
+            "compra_minima": "R$1",
+            "desconto_maximo": "R$500",
+            "validade": "01/01",
+            "expira_em": "2027-01-01",
+            "aplicavel": true,
+            "desconto_reais": 192.81,
+            "preco_com_cupom": 578.45,
+            "motivo_nao_aplicavel": null
+          }
+        },
+        {
+          "id": 97,
+          "produto_id": "mesa-de-jantar-redonda-90cm-em-madeira-ripada",
+          "marketplace": "Shopee",
+          "preco": 612.7,
+          "preco_anterior": null,
+          "cupom": null,
+          "link_afiliado": "https://s.shopee.com.br/60U2Qdq3GM",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-18T14:57:56+00:00",
+          "ativa": 1,
+          "preco_final": 612.7,
+          "cupom_info": null
+        }
+      ],
+      "melhor_oferta": {
+        "id": 96,
+        "produto_id": "mesa-de-jantar-redonda-90cm-em-madeira-ripada",
+        "marketplace": "Mercado Livre",
+        "preco": 771.26,
+        "preco_anterior": null,
+        "cupom": "CUPOMNAHORA",
+        "link_afiliado": "https://meli.la/1S4qmHE",
+        "vendedor": null,
+        "frete_info": null,
+        "coletado_em": "2026-12-18T14:47:43+00:00",
+        "ativa": 1,
+        "preco_final": 578.45,
+        "cupom_info": {
+          "id": 5,
+          "codigo": "CUPOMNAHORA",
+          "marketplace": "Mercado Livre",
+          "titulo": "Várias Categorias",
+          "desconto_texto": "25% OFF",
+          "compra_minima": "R$1",
+          "desconto_maximo": "R$500",
+          "validade": "01/01",
+          "expira_em": "2027-01-01",
+          "aplicavel": true,
+          "desconto_reais": 192.81,
+          "preco_com_cupom": 578.45,
+          "motivo_nao_aplicavel": null
+        }
+      },
+      "maior_preco": 612.7,
+      "economia_reais": 34.25,
+      "economia_pct": 5.6,
+      "menor_historico": null,
+      "media_historica": null,
+      "total_registros_historico": 2,
+      "eh_menor_historico": false
+    },
     {
       "id": "mesa-inox-150x50-2p-bancada-manipulacao-cozinha",
       "nome": "Mesa Inox 150x50 2p Bancada Manipulação Cozinha Industrial",
