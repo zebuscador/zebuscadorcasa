@@ -309,6 +309,13 @@
     });
   }
 
+  function displayedEconomyReais(prod) {
+    const interStore = Number(prod.economia_reais || 0);
+    if (interStore > 0) return interStore;
+    const ci = prod.melhor_oferta ? appliedCoupon(prod.melhor_oferta) : null;
+    return ci && ci.desconto_reais ? Number(ci.desconto_reais) : 0;
+  }
+
   function getFilteredProducts() {
     const query = state.busca.trim().toLowerCase();
     const list = state.produtos.filter(function (p) {
@@ -330,7 +337,9 @@
       if (state.ordenacao === "recente") {
         return String(b.atualizado_em || "").localeCompare(String(a.atualizado_em || ""));
       }
-      return (b.economia_reais || 0) - (a.economia_reais || 0);
+      const diff = displayedEconomyReais(b) - displayedEconomyReais(a);
+      if (diff !== 0) return diff;
+      return (b.economia_pct || 0) - (a.economia_pct || 0);
     });
 
     return list;
@@ -449,7 +458,7 @@
             ciBest.codigo +
             ": " +
             formatBRL(effectivePrice(prod.melhor_oferta)) +
-            " na " +
+            (prod.melhor_oferta.marketplace === "Mercado Livre" ? " no " : " na ") +
             prod.melhor_oferta.marketplace
         )
       );
