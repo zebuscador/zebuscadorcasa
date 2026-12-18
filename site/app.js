@@ -280,16 +280,11 @@
       );
 
       const metaParts = [];
-      const freteRaw = of.frete_info ? String(of.frete_info).trim() : "";
-      if (!/^pre[cç]o cheio/i.test(freteRaw)) {
-        metaParts.push("Preço cheio");
-      }
-      if (freteRaw) metaParts.push(freteRaw);
+      if (of.frete_info) metaParts.push(of.frete_info);
       if (of.cupom) metaParts.push("Cupom: " + of.cupom);
-      if (!freteRaw && !of.cupom) {
-        metaParts.push("descontos no Pix/cupom na loja");
+      if (metaParts.length > 0) {
+        storeDiv.appendChild(createEl("span", "offer-meta", metaParts.join(" • ")));
       }
-      storeDiv.appendChild(createEl("span", "offer-meta", metaParts.join(" • ")));
 
       const actionDiv = createEl("div", "offer-action");
       actionDiv.appendChild(createEl("span", "offer-price", formatBRL(of.preco)));
