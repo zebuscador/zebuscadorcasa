@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-18T03:46:19+00:00",
+  "gerado_em": "2026-12-18T05:50:32+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -30,7 +30,9 @@
           "vendedor": null,
           "frete_info": null,
           "coletado_em": "2026-12-18T03:39:55+00:00",
-          "ativa": 1
+          "ativa": 1,
+          "preco_final": 2425.0,
+          "cupom_info": null
         },
         {
           "id": 92,
@@ -43,7 +45,9 @@
           "vendedor": null,
           "frete_info": null,
           "coletado_em": "2026-12-18T03:42:17+00:00",
-          "ativa": 1
+          "ativa": 1,
+          "preco_final": 2441.62,
+          "cupom_info": null
         }
       ],
       "melhor_oferta": {
@@ -57,7 +61,9 @@
         "vendedor": null,
         "frete_info": null,
         "coletado_em": "2026-12-18T03:39:55+00:00",
-        "ativa": 1
+        "ativa": 1,
+        "preco_final": 2425.0,
+        "cupom_info": null
       },
       "maior_preco": 2441.62,
       "economia_reais": 16.62,
@@ -90,7 +96,9 @@
           "vendedor": null,
           "frete_info": "R$ 174,40 no Pix",
           "coletado_em": "2026-12-17T22:05:50+00:00",
-          "ativa": 1
+          "ativa": 1,
+          "preco_final": 179.79,
+          "cupom_info": null
         },
         {
           "id": 82,
@@ -103,7 +111,9 @@
           "vendedor": null,
           "frete_info": null,
           "coletado_em": "2026-12-17T20:25:30+00:00",
-          "ativa": 1
+          "ativa": 1,
+          "preco_final": 219.0,
+          "cupom_info": null
         }
       ],
       "melhor_oferta": {
@@ -117,7 +127,9 @@
         "vendedor": null,
         "frete_info": "R$ 174,40 no Pix",
         "coletado_em": "2026-12-17T22:05:50+00:00",
-        "ativa": 1
+        "ativa": 1,
+        "preco_final": 179.79,
+        "cupom_info": null
       },
       "maior_preco": 219.0,
       "economia_reais": 39.21,
@@ -150,7 +162,9 @@
           "vendedor": null,
           "frete_info": "R$ 399,00 no Pix",
           "coletado_em": "2026-12-17T20:25:45+00:00",
-          "ativa": 1
+          "ativa": 1,
+          "preco_final": 420.0,
+          "cupom_info": null
         },
         {
           "id": 88,
@@ -163,7 +177,9 @@
           "vendedor": null,
           "frete_info": null,
           "coletado_em": "2026-12-17T20:25:49+00:00",
-          "ativa": 1
+          "ativa": 1,
+          "preco_final": 509.0,
+          "cupom_info": null
         }
       ],
       "melhor_oferta": {
@@ -177,7 +193,9 @@
         "vendedor": null,
         "frete_info": "R$ 399,00 no Pix",
         "coletado_em": "2026-12-17T20:25:45+00:00",
-        "ativa": 1
+        "ativa": 1,
+        "preco_final": 420.0,
+        "cupom_info": null
       },
       "maior_preco": 509.0,
       "economia_reais": 89.0,
@@ -210,7 +228,9 @@
           "vendedor": null,
           "frete_info": null,
           "coletado_em": "2026-12-17T20:25:39+00:00",
-          "ativa": 1
+          "ativa": 1,
+          "preco_final": 149.0,
+          "cupom_info": null
         },
         {
           "id": 86,
@@ -223,7 +243,9 @@
           "vendedor": null,
           "frete_info": null,
           "coletado_em": "2026-12-17T20:25:42+00:00",
-          "ativa": 1
+          "ativa": 1,
+          "preco_final": 159.0,
+          "cupom_info": null
         }
       ],
       "melhor_oferta": {
@@ -237,7 +259,9 @@
         "vendedor": null,
         "frete_info": null,
         "coletado_em": "2026-12-17T20:25:39+00:00",
-        "ativa": 1
+        "ativa": 1,
+        "preco_final": 149.0,
+        "cupom_info": null
       },
       "maior_preco": 159.0,
       "economia_reais": 10.0,
@@ -270,7 +294,9 @@
           "vendedor": null,
           "frete_info": "R$ 521,91 no Pix",
           "coletado_em": "2026-12-17T20:25:32+00:00",
-          "ativa": 1
+          "ativa": 1,
+          "preco_final": 579.9,
+          "cupom_info": null
         },
         {
           "id": 84,
@@ -283,7 +309,9 @@
           "vendedor": null,
           "frete_info": null,
           "coletado_em": "2026-12-17T20:25:36+00:00",
-          "ativa": 1
+          "ativa": 1,
+          "preco_final": 589.0,
+          "cupom_info": null
         }
       ],
       "melhor_oferta": {
@@ -297,7 +325,9 @@
         "vendedor": null,
         "frete_info": "R$ 521,91 no Pix",
         "coletado_em": "2026-12-17T20:25:32+00:00",
-        "ativa": 1
+        "ativa": 1,
+        "preco_final": 579.9,
+        "cupom_info": null
       },
       "maior_preco": 589.0,
       "economia_reais": 9.1,
@@ -330,7 +360,9 @@
           "vendedor": null,
           "frete_info": null,
           "coletado_em": "2026-12-17T20:25:21+00:00",
-          "ativa": 1
+          "ativa": 1,
+          "preco_final": 484.99,
+          "cupom_info": null
         },
         {
           "id": 80,
@@ -343,7 +375,9 @@
           "vendedor": null,
           "frete_info": null,
           "coletado_em": "2026-12-17T20:25:24+00:00",
-          "ativa": 1
+          "ativa": 1,
+          "preco_final": 527.9,
+          "cupom_info": null
         }
       ],
       "melhor_oferta": {
@@ -357,7 +391,9 @@
         "vendedor": null,
         "frete_info": null,
         "coletado_em": "2026-12-17T20:25:21+00:00",
-        "ativa": 1
+        "ativa": 1,
+        "preco_final": 484.99,
+        "cupom_info": null
       },
       "maior_preco": 527.9,
       "economia_reais": 42.91,
@@ -390,7 +426,9 @@
           "vendedor": null,
           "frete_info": null,
           "coletado_em": "2026-12-17T20:25:15+00:00",
-          "ativa": 1
+          "ativa": 1,
+          "preco_final": 309.0,
+          "cupom_info": null
         },
         {
           "id": 78,
@@ -403,7 +441,9 @@
           "vendedor": null,
           "frete_info": null,
           "coletado_em": "2026-12-17T20:25:18+00:00",
-          "ativa": 1
+          "ativa": 1,
+          "preco_final": 382.9,
+          "cupom_info": null
         }
       ],
       "melhor_oferta": {
@@ -417,7 +457,9 @@
         "vendedor": null,
         "frete_info": null,
         "coletado_em": "2026-12-17T20:25:15+00:00",
-        "ativa": 1
+        "ativa": 1,
+        "preco_final": 309.0,
+        "cupom_info": null
       },
       "maior_preco": 382.9,
       "economia_reais": 73.9,

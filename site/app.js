@@ -146,23 +146,142 @@
     return node;
   }
 
+  let inlineCopySeq = 0;
+
+  function buildCopyControl(targetId) {
+    const copyWrap = createEl("span", "copy-wrap");
+    const copyBtn = createEl("button", "coupon-copy-btn");
+    copyBtn.type = "button";
+    copyBtn.setAttribute("command", "--copy");
+    copyBtn.setAttribute("commandfor", targetId);
+    copyBtn.appendChild(createSvgIcon("copy"));
+    copyBtn.appendChild(createSvgIcon("check"));
+    copyBtn.appendChild(createEl("span", null, "Copiar"));
+    copyWrap.appendChild(copyBtn);
+
+    const tip = createEl("span", "copy-tip");
+    tip.setAttribute("role", "status");
+    copyWrap.appendChild(tip);
+    return copyWrap;
+  }
+
+  function getTodayPlainISO() {
+    if (typeof Temporal !== "undefined" && Temporal.Now && Temporal.Now.plainDateISO) {
+      return Temporal.Now.plainDateISO().toString();
+    }
+    const now = new Date();
+    const y = String(now.getFullYear());
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return y + "-" + m + "-" + d;
+  }
+
+  function isDateExpired(expiraEm) {
+    if (!expiraEm) return false;
+    const raw = String(expiraEm).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
+    if (typeof Temporal !== "undefined" && Temporal.PlainDate) {
+      try {
+        const expDate = Temporal.PlainDate.from(raw);
+        const today = Temporal.Now.plainDateISO();
+        return Temporal.PlainDate.compare(expDate, today) < 0;
+      } catch {
+        return raw < getTodayPlainISO();
+      }
+    }
+    return raw < getTodayPlainISO();
+  }
+
+  function effectivePrice(of) {
+    if (!of) return 0;
+    const val = of.preco_final !== undefined && of.preco_final !== null ? of.preco_final : of.preco;
+    return Number(val);
+  }
+
+  function appliedCoupon(of) {
+    if (!of || !of.cupom_info || !of.cupom_info.aplicavel) return null;
+    if (isDateExpired(of.cupom_info.expira_em)) return null;
+    return effectivePrice(of) < Number(of.preco) ? of.cupom_info : null;
+  }
+
+  function formatCouponRules(cupom) {
+    const rules = [];
+    if (cupom.compra_minima) rules.push("Compra mín.: " + cupom.compra_minima);
+    if (cupom.desconto_maximo) rules.push("Desc. máx.: " + cupom.desconto_maximo);
+    if (cupom.validade) {
+      const valStr = String(cupom.validade).trim();
+      rules.push(/^(?:somente|apenas|s[oó]|hoje)/i.test(valStr) ? "Válido " + valStr : "Válido até " + valStr);
+    }
+    return rules;
+  }
+
+  function normalizeProduct(prod) {
+    const clone = Object.assign({}, prod);
+    const ofertas = (Array.isArray(prod.ofertas) ? prod.ofertas : []).map(function (rawOf) {
+      const of = Object.assign({}, rawOf);
+      const basePrice = Number(of.preco);
+      let ci = of.cupom_info && typeof of.cupom_info === "object" ? Object.assign({}, of.cupom_info) : null;
+      if (ci && isDateExpired(ci.expira_em)) {
+        ci = null;
+        of.cupom = null;
+      }
+      of.cupom_info = ci;
+      if (ci && ci.aplicavel && Number(ci.preco_com_cupom) < basePrice) {
+        of.preco_final = Number(ci.preco_com_cupom);
+      } else {
+        of.preco_final = basePrice;
+      }
+      return of;
+    });
+
+    ofertas.sort(function (a, b) {
+      const diffEff = effectivePrice(a) - effectivePrice(b);
+      if (diffEff !== 0) return diffEff;
+      const diffBase = Number(a.preco) - Number(b.preco);
+      if (diffBase !== 0) return diffBase;
+      return Number(b.id || 0) - Number(a.id || 0);
+    });
+
+    clone.ofertas = ofertas;
+    clone.melhor_oferta = ofertas.length > 0 ? ofertas[0] : null;
+    clone.maior_preco = ofertas.reduce(function (mx, of) {
+      const p = effectivePrice(of);
+      return mx === null || p > mx ? p : mx;
+    }, null);
+
+    if (clone.melhor_oferta && clone.maior_preco !== null && clone.maior_preco > effectivePrice(clone.melhor_oferta)) {
+      clone.economia_reais = Math.round((clone.maior_preco - effectivePrice(clone.melhor_oferta)) * 100) / 100;
+      clone.economia_pct = Math.round((clone.economia_reais / clone.maior_preco) * 1000) / 10;
+    } else {
+      clone.economia_reais = 0;
+      clone.economia_pct = 0;
+    }
+    return clone;
+  }
+
   function buildSummaryText(prod) {
     const lines = [prod.nome];
     if (prod.melhor_oferta) {
+      const effBest = effectivePrice(prod.melhor_oferta);
+      const ciBest = appliedCoupon(prod.melhor_oferta);
       lines.push(
-        "Menor preço hoje: " +
-          formatBRL(prod.melhor_oferta.preco) +
+        (ciBest ? "Menor preço estimado hoje: " : "Menor preço hoje: ") +
+          formatBRL(effBest) +
           " (" +
           prod.melhor_oferta.marketplace +
+          (ciBest ? " • com cupom " + ciBest.codigo : "") +
           ")"
       );
     }
     (prod.ofertas || []).forEach(function (of) {
       const notes = [];
+      const eff = effectivePrice(of);
+      const ci = appliedCoupon(of);
+      if (ci) notes.push("de " + formatBRL(of.preco) + " c/ cupom " + ci.codigo + " no carrinho");
+      else if (of.cupom) notes.push("Cupom: " + of.cupom);
       if (of.frete_info) notes.push(of.frete_info);
-      if (of.cupom) notes.push("Cupom: " + of.cupom);
       const noteSuffix = notes.length > 0 ? " (" + notes.join(" • ") + ")" : "";
-      lines.push("- " + of.marketplace + ": " + formatBRL(of.preco) + noteSuffix + " | " + of.link_afiliado);
+      lines.push("- " + of.marketplace + ": " + formatBRL(eff) + noteSuffix + " | " + of.link_afiliado);
     });
     lines.push("Comparativo pelo preço cheio; descontos no Pix e cupons podem ser aplicados na loja.");
     return lines.join("\n");
@@ -204,8 +323,8 @@
 
     list.sort(function (a, b) {
       if (state.ordenacao === "menor-preco") {
-        const pa = a.melhor_oferta ? a.melhor_oferta.preco : Number.MAX_SAFE_INTEGER;
-        const pb = b.melhor_oferta ? b.melhor_oferta.preco : Number.MAX_SAFE_INTEGER;
+        const pa = a.melhor_oferta ? effectivePrice(a.melhor_oferta) : Number.MAX_SAFE_INTEGER;
+        const pb = b.melhor_oferta ? effectivePrice(b.melhor_oferta) : Number.MAX_SAFE_INTEGER;
         return pa - pb;
       }
       if (state.ordenacao === "recente") {
@@ -242,6 +361,7 @@
 
     if (prod.economia_reais > 0 && prod.melhor_oferta) {
       const econBox = createEl("div", "economy-box");
+      const ciBest = appliedCoupon(prod.melhor_oferta);
       econBox.appendChild(
         createEl(
           "strong",
@@ -257,10 +377,34 @@
         createEl(
           "span",
           null,
-          "Melhor opção hoje: " +
+          (ciBest ? "Melhor opção estimada: " : "Melhor opção hoje: ") +
             prod.melhor_oferta.marketplace +
             " por " +
-            formatBRL(prod.melhor_oferta.preco)
+            formatBRL(effectivePrice(prod.melhor_oferta)) +
+            (ciBest ? " (com cupom " + ciBest.codigo + ")" : "")
+        )
+      );
+      body.appendChild(econBox);
+    } else if (prod.melhor_oferta && appliedCoupon(prod.melhor_oferta)) {
+      const ciBest = appliedCoupon(prod.melhor_oferta);
+      const econBox = createEl("div", "economy-box");
+      econBox.appendChild(
+        createEl(
+          "strong",
+          null,
+          "Economize " + formatBRL(ciBest.desconto_reais) + " com cupom"
+        )
+      );
+      econBox.appendChild(
+        createEl(
+          "span",
+          null,
+          "Preço estimado com " +
+            ciBest.codigo +
+            ": " +
+            formatBRL(effectivePrice(prod.melhor_oferta)) +
+            " na " +
+            prod.melhor_oferta.marketplace
         )
       );
       body.appendChild(econBox);
@@ -268,7 +412,12 @@
 
     const offerList = createEl("ul", "offer-list");
     (prod.ofertas || []).forEach(function (of, idx) {
-      const li = createEl("li", "offer-row" + (idx === 0 ? " is-cheapest" : ""));
+      const ci = of.cupom_info && !isDateExpired(of.cupom_info.expira_em) ? of.cupom_info : null;
+      const isApplied = Boolean(ci && ci.aplicavel && effectivePrice(of) < Number(of.preco));
+      const eff = effectivePrice(of);
+
+      const li = createEl("li", "offer-row" + (idx === 0 ? " is-cheapest" : "") + (ci ? " has-coupon" : ""));
+      const mainRow = createEl("div", "offer-row-main");
 
       const storeDiv = createEl("div", "offer-store");
       storeDiv.appendChild(
@@ -281,13 +430,21 @@
 
       const metaParts = [];
       if (of.frete_info) metaParts.push(of.frete_info);
-      if (of.cupom) metaParts.push("Cupom: " + of.cupom);
+      if (of.cupom && !ci) metaParts.push("Cupom: " + of.cupom);
       if (metaParts.length > 0) {
         storeDiv.appendChild(createEl("span", "offer-meta", metaParts.join(" • ")));
       }
 
       const actionDiv = createEl("div", "offer-action");
-      actionDiv.appendChild(createEl("span", "offer-price", formatBRL(of.preco)));
+      if (isApplied) {
+        const priceStack = createEl("div", "offer-price-stack");
+        priceStack.appendChild(createEl("span", "offer-price-old", "de " + formatBRL(of.preco)));
+        priceStack.appendChild(createEl("span", "offer-price", formatBRL(eff)));
+        priceStack.appendChild(createEl("span", "offer-price-tag", "com cupom"));
+        actionDiv.appendChild(priceStack);
+      } else {
+        actionDiv.appendChild(createEl("span", "offer-price", formatBRL(eff)));
+      }
 
       const link = createEl("a", "offer-link", "Ver oferta");
       link.href = of.link_afiliado;
@@ -295,12 +452,54 @@
       link.rel = "noopener noreferrer nofollow sponsored";
       link.setAttribute(
         "aria-label",
-        "Ver oferta de " + prod.nome + " em " + of.marketplace + " por " + formatBRL(of.preco)
+        "Ver oferta de " + prod.nome + " em " + of.marketplace + " por " + formatBRL(eff)
       );
       actionDiv.appendChild(link);
 
-      li.appendChild(storeDiv);
-      li.appendChild(actionDiv);
+      mainRow.appendChild(storeDiv);
+      mainRow.appendChild(actionDiv);
+      li.appendChild(mainRow);
+
+      if (ci) {
+        const cpBox = createEl("div", "offer-coupon-box");
+        const cpTop = createEl("div", "offer-coupon-top");
+        cpTop.appendChild(
+          createEl(
+            "span",
+            "badge badge-discount",
+            ci.desconto_texto ? "Cupom • " + ci.desconto_texto : "Cupom elegível"
+          )
+        );
+        if (ci.titulo) {
+          cpTop.appendChild(createEl("span", "offer-coupon-label", ci.titulo));
+        }
+        cpBox.appendChild(cpTop);
+
+        const codeRow = createEl("div", "coupon-code-row offer-coupon-code-row");
+        const codeId = "prod-coupon-" + ++inlineCopySeq;
+        const codeEl = createEl("code", "coupon-code", ci.codigo);
+        codeEl.id = codeId;
+        codeRow.appendChild(codeEl);
+        codeRow.appendChild(buildCopyControl(codeId));
+        cpBox.appendChild(codeRow);
+
+        const rules = formatCouponRules(ci);
+        if (!isApplied && ci.motivo_nao_aplicavel) {
+          cpBox.appendChild(createEl("p", "offer-coupon-rules", ci.motivo_nao_aplicavel));
+        } else if (rules.length > 0) {
+          cpBox.appendChild(createEl("p", "offer-coupon-rules", rules.join(" • ")));
+        }
+
+        cpBox.appendChild(
+          createEl(
+            "p",
+            "offer-coupon-hint",
+            "💡 Copie o código e aplique no carrinho antes de finalizar para ativar o desconto."
+          )
+        );
+        li.appendChild(cpBox);
+      }
+
       offerList.appendChild(li);
     });
     body.appendChild(offerList);
@@ -496,23 +695,25 @@
       codeRow.appendChild(copyWrap);
       card.appendChild(codeRow);
 
-      const rules = [];
-      if (cupom.compra_minima) rules.push("Compra mín.: " + cupom.compra_minima);
-      if (cupom.desconto_maximo) rules.push("Desc. máx.: " + cupom.desconto_maximo);
-      if (cupom.validade) {
-        const valStr = String(cupom.validade).trim();
-        rules.push(/^(?:somente|apenas|s[oó]|hoje)/i.test(valStr) ? "Válido " + valStr : "Válido até " + valStr);
-      }
+      const rules = formatCouponRules(cupom);
       if (rules.length > 0) {
         card.appendChild(createEl("p", "coupon-meta", rules.join(" • ")));
       } else {
         card.appendChild(createEl("p", "coupon-meta", "Aplicável na lista de produtos elegíveis."));
       }
 
+      card.appendChild(
+        createEl(
+          "p",
+          "coupon-cart-note",
+          "💡 Copie o código e aplique no carrinho antes de finalizar para ativar o desconto."
+        )
+      );
+
       const footer = createEl("div", "coupon-footer");
       footer.appendChild(createEl("span", null, cupom.origem ? "Fonte oficial" : "Cupom monitorado"));
       if (cupom.link) {
-        const link = createEl("a", "coupon-link", "Ver produtos com cupom");
+        const link = createEl("a", "coupon-link", "Ver produtos elegíveis");
         link.href = cupom.link;
         link.target = "_blank";
         link.rel = "noopener noreferrer nofollow sponsored";
@@ -525,9 +726,13 @@
   }
 
   function hydrate(payload) {
-    state.produtos = Array.isArray(payload.produtos) ? payload.produtos : [];
+    const rawProds = Array.isArray(payload.produtos) ? payload.produtos : [];
+    state.produtos = rawProds.map(normalizeProduct);
     state.campanhas = Array.isArray(payload.campanhas) ? payload.campanhas : [];
-    state.cupons = Array.isArray(payload.cupons) ? payload.cupons : [];
+    const rawCupons = Array.isArray(payload.cupons) ? payload.cupons : [];
+    state.cupons = rawCupons.filter(function (c) {
+      return !isDateExpired(c.expira_em);
+    });
     const hasExample = state.produtos.some(function (p) {
       return Boolean(p.is_exemplo);
     });

@@ -346,13 +346,20 @@ main {
 
 .offer-row {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.75rem;
+  flex-direction: column;
+  gap: 0.6rem;
   padding: 0.7rem 0.85rem;
   border-radius: 12px;
   border: 1.5px solid var(--borda);
   background-color: var(--creme);
+}
+
+.offer-row-main {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
 }
 
 .offer-row.is-cheapest {
@@ -382,14 +389,77 @@ main {
   flex-shrink: 0;
 }
 
+.offer-price-stack {
+  display: grid;
+  justify-items: end;
+  line-height: 1.15;
+}
+
+.offer-price-old {
+  font-size: 0.76rem;
+  color: var(--cinza);
+  text-decoration: line-through;
+  white-space: nowrap;
+}
+
 .offer-price {
   font-weight: 800;
   font-size: 1.05rem;
   white-space: nowrap;
 }
 
+.offer-price-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--verde);
+}
+
 .offer-row.is-cheapest .offer-price {
   color: var(--verde);
+}
+
+.offer-coupon-box {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.6rem 0.7rem;
+  border-radius: 10px;
+  background-color: var(--superficie);
+  border: 1px dashed var(--terracota);
+}
+
+.offer-coupon-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.offer-coupon-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--cinza);
+}
+
+.offer-coupon-code-row {
+  padding-block: 0.35rem;
+  padding-inline: 0.55rem;
+  border-radius: 9px;
+}
+
+.offer-coupon-rules,
+.offer-coupon-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.offer-coupon-rules {
+  color: var(--cinza);
+}
+
+.offer-coupon-hint {
+  color: var(--carvao);
+  font-weight: 600;
 }
 
 .offer-link {
@@ -415,13 +485,17 @@ main {
 }
 
 @container (max-width: 360px) {
-  .offer-row {
+  .offer-row-main {
     flex-direction: column;
     align-items: stretch;
   }
 
   .offer-action {
     justify-content: space-between;
+  }
+
+  .offer-price-stack {
+    justify-items: start;
   }
 }
 
@@ -672,6 +746,18 @@ main {
   margin: 0;
   font-size: 0.85rem;
   color: var(--cinza);
+}
+
+.coupon-cart-note {
+  margin: 0;
+  padding: 0.45rem 0.6rem;
+  border-radius: 9px;
+  background-color: #fffaf3;
+  border: 1px solid #f0d7b8;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--carvao);
 }
 
 .coupon-footer {
