@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-18T03:37:11+00:00",
+  "gerado_em": "2026-12-18T03:46:19+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -7,6 +7,66 @@
     "telegram": "https://t.me/zebuscadorcasa"
   },
   "produtos": [
+    {
+      "id": "banheira-de-imersao-freestanding-acrilico",
+      "nome": "Banheira De Imersão Freestanding Acrílico Tubrax - Nab0004 Branco",
+      "categoria": "Casa & Cozinha",
+      "marca": null,
+      "destaque": null,
+      "imagem_url": "https://http2.mlstatic.com/D_NQ_NP_604039-MLA116558592596_092026-P.webp",
+      "notas": null,
+      "is_exemplo": false,
+      "criado_em": "2026-12-18T03:39:55+00:00",
+      "atualizado_em": "2026-12-18T03:42:17+00:00",
+      "ofertas": [
+        {
+          "id": 91,
+          "produto_id": "banheira-de-imersao-freestanding-acrilico",
+          "marketplace": "Mercado Livre",
+          "preco": 2425.0,
+          "preco_anterior": null,
+          "cupom": null,
+          "link_afiliado": "https://meli.la/25ccJqU",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-18T03:39:55+00:00",
+          "ativa": 1
+        },
+        {
+          "id": 92,
+          "produto_id": "banheira-de-imersao-freestanding-acrilico",
+          "marketplace": "Shopee",
+          "preco": 2441.62,
+          "preco_anterior": null,
+          "cupom": null,
+          "link_afiliado": "https://s.shopee.com.br/6q38ffcfNB",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-18T03:42:17+00:00",
+          "ativa": 1
+        }
+      ],
+      "melhor_oferta": {
+        "id": 91,
+        "produto_id": "banheira-de-imersao-freestanding-acrilico",
+        "marketplace": "Mercado Livre",
+        "preco": 2425.0,
+        "preco_anterior": null,
+        "cupom": null,
+        "link_afiliado": "https://meli.la/25ccJqU",
+        "vendedor": null,
+        "frete_info": null,
+        "coletado_em": "2026-12-18T03:39:55+00:00",
+        "ativa": 1
+      },
+      "maior_preco": 2441.62,
+      "economia_reais": 16.62,
+      "economia_pct": 0.7,
+      "menor_historico": null,
+      "media_historica": null,
+      "total_registros_historico": 2,
+      "eh_menor_historico": false
+    },
     {
       "id": "parafusadeira-e-furadeira-de-impacto-3-8-wap",
       "nome": "Parafusadeira e Furadeira de Impacto 3/8\" WAP K21 ID02 2000 mAh",
