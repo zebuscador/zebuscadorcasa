@@ -217,6 +217,121 @@ def _clean_slug_title(raw_slug: str) -> str:
     return " ".join(words).strip()
 
 
+def _extract_shopee_shop_item(
+    candidate_urls: list[str],
+) -> tuple[str | None, str | None, str | None]:
+    """Extrai (shop_id, item_id, slug_name) de URLs da Shopee em diferentes formatos."""
+    for cand in candidate_urls:
+        if not cand:
+            continue
+        target = unquote(cand)
+        m_slug = re.search(r"/([^/?#]+)-i\.(\d+)\.(\d+)", target)
+        if m_slug:
+            return m_slug.group(2), m_slug.group(3), _clean_slug_title(m_slug.group(1))
+        m_direct = re.search(
+            r"/(?:opaanlp|product|universal-link/product)/(\d+)/(\d+)", target
+        )
+        if m_direct:
+            return m_direct.group(1), m_direct.group(2), None
+    return None, None, None
+
+
+def _format_brl_simple(val: float) -> str:
+    """Formata um float em moeda brasileira (ex.: R$ 399,00)."""
+    formatted = f"{float(val):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"R$ {formatted}"
+
+
+def _extract_ml_price_details(raw_html: str) -> dict[str, Any]:
+    """Extrai preço cheio e preço Pix (quando aplicável) do JSON da página social do ML."""
+    empty: dict[str, Any] = {"preco_cheio": None, "preco_pix": None, "frete_info": None}
+    if not raw_html:
+        return empty
+
+    idx = raw_html.find('"type":"price","id":"price"')
+    if idx == -1:
+        return empty
+    price_key_idx = raw_html.find('"price":{', idx)
+    if price_key_idx == -1 or price_key_idx - idx > 200:
+        return empty
+    obj_start = raw_html.find("{", price_key_idx)
+    if obj_start == -1:
+        return empty
+
+    try:
+        price_obj, _ = json.JSONDecoder().raw_decode(raw_html, obj_start)
+    except ValueError:
+        return empty
+    if not isinstance(price_obj, dict):
+        return empty
+
+    curr_val = (price_obj.get("current_price") or {}).get("value")
+    if curr_val is None:
+        return empty
+    try:
+        current_price = float(curr_val)
+    except (TypeError, ValueError):
+        return empty
+    if current_price <= 0:
+        return empty
+
+    discount_label = str((price_obj.get("discount_label") or {}).get("text") or "")
+    installments = price_obj.get("installments") or {}
+    inst_text = str(installments.get("text") or "")
+    is_pix = ("pix" in discount_label.lower()) or ("outros meios" in inst_text.lower())
+
+    if not is_pix:
+        return {
+            "preco_cheio": round(current_price, 2),
+            "preco_pix": None,
+            "frete_info": None,
+        }
+
+    full_price: float | None = None
+    for val_item in installments.get("values") or []:
+        if not isinstance(val_item, dict):
+            continue
+        if val_item.get("key") == "price_total":
+            cand = (val_item.get("price") or {}).get("value")
+            if cand is not None:
+                try:
+                    cand_f = float(cand)
+                    if cand_f > current_price:
+                        full_price = cand_f
+                        break
+                except (TypeError, ValueError):
+                    pass
+
+    if full_price is None:
+        prev_val = (price_obj.get("previous_price") or {}).get("value")
+        disc_pct = price_obj.get("discount_pct")
+        if prev_val is not None and disc_pct is not None:
+            try:
+                prev_f = float(prev_val)
+                pct_f = float(disc_pct)
+                if prev_f > current_price:
+                    calc_pct = ((prev_f - current_price) / prev_f) * 100.0
+                    if abs(calc_pct - pct_f) <= 1.5:
+                        full_price = prev_f
+            except (TypeError, ValueError):
+                pass
+
+    if full_price is not None and full_price > current_price:
+        pix_rounded = round(current_price, 2)
+        return {
+            "preco_cheio": round(full_price, 2),
+            "preco_pix": pix_rounded,
+            "frete_info": f"{_format_brl_simple(pix_rounded)} no Pix",
+        }
+
+    pix_rounded = round(current_price, 2)
+    return {
+        "preco_cheio": pix_rounded,
+        "preco_pix": pix_rounded,
+        "frete_info": f"{_format_brl_simple(pix_rounded)} no Pix",
+    }
+
+
 def extract_link_metadata(url: str, timeout: int = 15) -> dict[str, Any]:
     """Resolve redirecionamentos e extrai metadados disponíveis de um link de afiliado."""
     result: dict[str, Any] = {
@@ -226,6 +341,11 @@ def extract_link_metadata(url: str, timeout: int = 15) -> dict[str, Any]:
         "marketplace": detect_marketplace(url),
         "nome": None,
         "preco": None,
+        "preco_min": None,
+        "preco_max": None,
+        "tem_variacao_preco": False,
+        "preco_pix": None,
+        "frete_info": None,
         "imagem_url": None,
         "sku_ou_id": None,
         "is_affiliate": False,
@@ -291,6 +411,12 @@ def extract_link_metadata(url: str, timeout: int = 15) -> dict[str, Any]:
         if preco is None:
             preco = _extract_html_price(resp.text or "", metas)
 
+        ml_details = _extract_ml_price_details(resp.text or "")
+        if ml_details.get("preco_cheio") is not None:
+            preco = ml_details["preco_cheio"]
+            result["preco_pix"] = ml_details["preco_pix"]
+            result["frete_info"] = ml_details["frete_info"]
+
         m_mlb = re.search(r"(MLB-?\d+)", final_url, re.IGNORECASE)
         if m_mlb:
             sku_ou_id = m_mlb.group(1).upper().replace("-", "")
@@ -302,27 +428,36 @@ def extract_link_metadata(url: str, timeout: int = 15) -> dict[str, Any]:
             or "utm_medium=affiliates" in final_url.lower()
             or "mmp_pid=" in final_url.lower()
         )
-        path = urlparse(final_url).path
-        m_shopee = re.search(r"/([^/]+)-i\.(\d+)\.(\d+)", path)
-        if m_shopee:
-            nome = _clean_slug_title(m_shopee.group(1))
-            item_id = m_shopee.group(3)
-            sku_ou_id = f"shop:{m_shopee.group(2)}/item:{item_id}"
+        candidate_urls = [final_url, url] + [
+            h.headers.get("Location", "")
+            for h in resp.history
+            if h.headers.get("Location")
+        ]
+        shop_id, item_id, slug_name = _extract_shopee_shop_item(candidate_urls)
+        if slug_name:
+            nome = slug_name
+        if shop_id and item_id:
+            sku_ou_id = f"shop:{shop_id}/item:{item_id}"
             try:
                 from src.shopee_api import get_shopee_product_by_id, is_shopee_api_configured
 
                 if is_shopee_api_configured():
                     api_item = get_shopee_product_by_id(item_id)
                     if api_item:
-                        if api_item.get("preco_min") and api_item["preco_min"] > 0:
-                            preco = float(api_item["preco_min"])
+                        p_min = float(api_item.get("preco_min") or 0)
+                        p_max = float(api_item.get("preco_max") or 0)
+                        if p_min > 0:
+                            preco = round(p_min, 2)
+                            result["preco_min"] = preco
+                            result["preco_max"] = round(p_max, 2) if p_max >= p_min else preco
+                            result["tem_variacao_preco"] = bool(p_max > p_min + 0.01)
                         if api_item.get("nome"):
                             nome = api_item["nome"]
                         if not result["imagem_url"] and api_item.get("imagem_url"):
                             result["imagem_url"] = api_item["imagem_url"]
             except Exception:
                 pass
-        elif og_title:
+        if not nome and og_title:
             nome = re.sub(r"\s*\|\s*Shopee.*$", "", og_title, flags=re.IGNORECASE).strip()
 
     elif marketplace == "Magalu":

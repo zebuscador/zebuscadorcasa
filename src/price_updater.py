@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,6 +31,7 @@ def refresh_monitored_prices(
     atualizados: list[dict[str, Any]] = []
     sem_alteracao: list[dict[str, Any]] = []
     alertas_queda: list[dict[str, Any]] = []
+    variacoes_manuais: list[dict[str, Any]] = []
     erros: list[dict[str, Any]] = []
     pulados_sem_api = 0
     produtos_afetados: set[str] = set()
@@ -68,9 +70,44 @@ def refresh_monitored_prices(
 
             preco_ant = float(oferta["preco"])
             novo_val = float(novo_preco)
+
+            if is_shopee and meta.get("tem_variacao_preco"):
+                p_min = float(meta.get("preco_min") or novo_val)
+                p_max = float(meta.get("preco_max") or novo_val)
+                if abs(preco_ant - p_min) >= 0.01:
+                    fora_da_faixa = bool(preco_ant < p_min - 0.01 or preco_ant > p_max + 0.01)
+                    variacoes_manuais.append(
+                        {
+                            "produto_id": pid,
+                            "nome": comp["nome"],
+                            "marketplace": mkt,
+                            "preco_salvo": round(preco_ant, 2),
+                            "preco_min": round(p_min, 2),
+                            "preco_max": round(p_max, 2),
+                            "fora_da_faixa": fora_da_faixa,
+                        }
+                    )
+                    continue
+
             diff = round(novo_val - preco_ant, 2)
             last_date = str(oferta.get("coletado_em") or "")[:10]
-            should_record = force_record or abs(diff) >= 0.01 or last_date != today_str
+
+            old_frete = (oferta.get("frete_info") or "").strip()
+            new_frete = old_frete or None
+            if is_ml:
+                meta_frete = (meta.get("frete_info") or "").strip()
+                if meta_frete:
+                    new_frete = meta_frete
+                elif re.fullmatch(r"R\$\s*[\d.,]+\s+no\s+Pix", old_frete, re.IGNORECASE):
+                    new_frete = None
+
+            frete_changed = (new_frete or "") != old_frete
+            should_record = (
+                force_record
+                or abs(diff) >= 0.01
+                or last_date != today_str
+                or frete_changed
+            )
 
             if should_record:
                 registrar_oferta(
@@ -81,7 +118,8 @@ def refresh_monitored_prices(
                     preco_anterior=preco_ant if diff < 0 else oferta.get("preco_anterior"),
                     cupom=oferta.get("cupom"),
                     vendedor=oferta.get("vendedor"),
-                    frete_info=oferta.get("frete_info"),
+                    frete_info=new_frete,
+                    substituir_historico_hoje=(last_date == today_str),
                     db_path=db_path,
                 )
                 produtos_afetados.add(pid)
@@ -118,6 +156,7 @@ def refresh_monitored_prices(
         "atualizados": atualizados,
         "sem_alteracao": sem_alteracao,
         "alertas_queda": alertas_queda,
+        "variacoes_manuais": variacoes_manuais,
         "pulados_sem_api": pulados_sem_api,
         "erros": erros,
     }

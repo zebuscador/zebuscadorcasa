@@ -33,7 +33,7 @@ def _run_git_push(repo_dir: Path = BASE_DIR) -> str:
         return "ignorado (remote 'origin' ainda não configurado)"
 
     status = subprocess.run(
-        ["git", "status", "--porcelain", "site/data"],
+        ["git", "status", "--porcelain", "site"],
         cwd=str(repo_dir),
         env=git_env,
         capture_output=True,
@@ -42,10 +42,10 @@ def _run_git_push(repo_dir: Path = BASE_DIR) -> str:
         check=False,
     )
     if not status.stdout.strip():
-        return "sem alterações em site/data"
+        return "sem alterações em site/"
 
     add = subprocess.run(
-        ["git", "add", "site/data"],
+        ["git", "add", "site"],
         cwd=str(repo_dir),
         env=git_env,
         capture_output=True,
@@ -58,7 +58,7 @@ def _run_git_push(repo_dir: Path = BASE_DIR) -> str:
         return f"falha no git add: {err}"
 
     commit = subprocess.run(
-        ["git", "commit", "--only", "site/data", "-m", "Atualiza ofertas e cupons"],
+        ["git", "commit", "--only", "site", "-m", "Atualiza ofertas, cupons e site"],
         cwd=str(repo_dir),
         env=git_env,
         capture_output=True,
@@ -90,7 +90,7 @@ def publish_site_to_github(
     site_data_dir: Path = SITE_DATA_DIR,
     repo_dir: Path = BASE_DIR,
 ) -> dict[str, Any]:
-    """Regera os arquivos de dados do site e envia alterações de site/data ao GitHub."""
+    """Regera os arquivos de dados do site e envia alterações de site/ ao GitHub."""
     _, _, site_total = build_site_data(db_path=db_path, site_data_dir=site_data_dir)
     try:
         git_status = _run_git_push(repo_dir)

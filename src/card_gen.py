@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -101,12 +102,13 @@ def _draw_pill(
     pad_x: int = 20,
     pad_y: int = 10,
 ) -> tuple[int, int]:
-    tw = _text_width(draw, text, font)
-    th = _text_height(draw, text, font)
+    bbox = draw.textbbox((0, 0), text, font=font)
+    tw = int(bbox[2] - bbox[0])
+    th = int(bbox[3] - bbox[1])
     w = tw + pad_x * 2
-    h = th + pad_y * 2 + 4
+    h = th + pad_y * 2
     draw.rounded_rectangle([x, y, x + w, y + h], radius=h // 2, fill=bg_color)
-    draw.text((x + pad_x, y + pad_y - 1), text, font=font, fill=text_color)
+    draw.text((x + pad_x - bbox[0], y + pad_y - bbox[1]), text, font=font, fill=text_color)
     return w, h
 
 
@@ -129,23 +131,31 @@ def _paste_rounded_icon(
     return True
 
 
-def _load_product_image(comp: dict[str, Any], prod_dir: Path) -> Image.Image | None:
-    """Carrega a foto do produto do cache local ou baixa da imagem_url."""
-    cache_path = prod_dir / "produto_img.png"
-    if cache_path.exists():
-        try:
-            with Image.open(cache_path) as cached:
-                return cached.convert("RGBA")
-        except Exception:
-            pass
+def _candidate_hd_image_urls(image_url: str) -> list[str]:
+    """Retorna URLs candidatas em ordem de resolução (faz upgrade de miniaturas ML)."""
+    clean = str(image_url or "").strip()
+    if not clean:
+        return []
+    candidates: list[str] = []
+    if "mlstatic.com" in clean.lower():
+        for suffix in ("-F", "-O"):
+            upgraded = re.sub(
+                r"-[PIVO]\.(webp|jpe?g)(\?.*)?$",
+                rf"{suffix}.\1\2",
+                clean,
+                flags=re.IGNORECASE,
+            )
+            if upgraded != clean and upgraded not in candidates:
+                candidates.append(upgraded)
+    if clean not in candidates:
+        candidates.append(clean)
+    return candidates
 
-    image_url = comp.get("imagem_url")
-    if not image_url or not str(image_url).startswith(("http://", "https://")):
-        return None
 
+def _download_image_rgba(url: str) -> Image.Image | None:
     try:
         resp = requests.get(
-            str(image_url),
+            url,
             headers={
                 "User-Agent": (
                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -156,12 +166,47 @@ def _load_product_image(comp: dict[str, Any], prod_dir: Path) -> Image.Image | N
         )
         resp.raise_for_status()
         with Image.open(BytesIO(resp.content)) as raw:
-            converted = raw.convert("RGBA")
-        prod_dir.mkdir(parents=True, exist_ok=True)
-        converted.save(cache_path, format="PNG")
-        return converted
+            return raw.convert("RGBA")
     except Exception:
         return None
+
+
+def _load_product_image(comp: dict[str, Any], prod_dir: Path) -> Image.Image | None:
+    """Carrega a foto do produto do cache local ou baixa em alta resolução da imagem_url."""
+    cache_path = prod_dir / "produto_img.png"
+    image_url = str(comp.get("imagem_url") or "").strip()
+    candidates = (
+        _candidate_hd_image_urls(image_url)
+        if image_url.startswith(("http://", "https://"))
+        else []
+    )
+
+    cached_img: Image.Image | None = None
+    if cache_path.exists():
+        try:
+            with Image.open(cache_path) as cached:
+                cached_img = cached.convert("RGBA")
+        except Exception:
+            cached_img = None
+
+    if cached_img is not None:
+        if max(cached_img.size) >= 500 or len(candidates) <= 1:
+            return cached_img
+        for hd_url in candidates[:-1]:
+            hd_img = _download_image_rgba(hd_url)
+            if hd_img is not None and max(hd_img.size) > max(cached_img.size):
+                prod_dir.mkdir(parents=True, exist_ok=True)
+                hd_img.save(cache_path, format="PNG")
+                return hd_img
+        return cached_img
+
+    for cand_url in candidates:
+        converted = _download_image_rgba(cand_url)
+        if converted is not None:
+            prod_dir.mkdir(parents=True, exist_ok=True)
+            converted.save(cache_path, format="PNG")
+            return converted
+    return None
 
 
 def _paste_product_photo(
@@ -186,13 +231,60 @@ def _paste_product_photo(
         canvas.paste(contained, (px, py))
 
 
+def _effective_price(oferta: dict[str, Any]) -> float:
+    val = oferta.get("preco_final")
+    return float(val if val is not None else oferta["preco"])
+
+
+def _applied_coupon(oferta: dict[str, Any]) -> dict[str, Any] | None:
+    ci = oferta.get("cupom_info")
+    if not isinstance(ci, dict) or not ci.get("aplicavel"):
+        return None
+    if _effective_price(oferta) + 1e-9 >= float(oferta["preco"]):
+        return None
+    return ci
+
+
+def _short_coupon_validity(val: str | None) -> str:
+    txt = str(val or "").strip()
+    if not txt:
+        return ""
+    if re.match(r"^(?:somente|apenas|s[oó]|hoje)\b", txt, re.IGNORECASE):
+        return f"válido {txt}"
+    return f"até {txt}"
+
+
 def _format_row_subline(oferta: dict[str, Any]) -> str:
     parts: list[str] = []
-    if oferta.get("frete_info"):
-        parts.append(str(oferta["frete_info"]))
-    if oferta.get("cupom"):
-        parts.append(f"Cupom: {oferta['cupom']}")
-    return " • ".join(parts) if parts else "Oferta verificada hoje"
+    frete = str(oferta.get("frete_info") or "").strip()
+    if frete:
+        parts.append(frete)
+    ci = _applied_coupon(oferta)
+    if ci:
+        desc = f" {ci['desconto_texto']}" if ci.get("desconto_texto") else ""
+        val_s = _short_coupon_validity(ci.get("validade"))
+        val_seg = f" • {val_s}" if val_s else ""
+        parts.append(f"Cupom {ci['codigo']} ({desc.strip()}){val_seg} • Aplique no carrinho")
+    else:
+        cupom = str(oferta.get("cupom") or "").strip()
+        if cupom:
+            parts.append(f"Cupom: {cupom}")
+    return " • ".join(parts)
+
+
+def _draw_strikethrough_text(
+    draw: ImageDraw.ImageDraw,
+    x: int,
+    y: int,
+    text: str,
+    font: ImageFont.ImageFont,
+    color: str,
+    line_width: int = 2,
+) -> None:
+    bbox = draw.textbbox((0, 0), text, font=font)
+    draw.text((x, y), text, font=font, fill=color)
+    mid_y = y + (bbox[1] + bbox[3]) // 2
+    draw.line([(x, mid_y), (x + (bbox[2] - bbox[0]), mid_y)], fill=color, width=line_width)
 
 
 def _render_telegram_card(
@@ -200,77 +292,81 @@ def _render_telegram_card(
     output_path: Path,
     prod_img: Image.Image | None,
 ) -> Path:
-    """Gera card wide 16:9 (1200x675) otimizado para exibição grande no Telegram."""
-    width, height = 1200, 675
-    margin = 36
+    """Gera card wide 16:9 em alta resolução (2400x1350) para exibição nítida no Telegram."""
+    s = 2
+    width, height = 1200 * s, 675 * s
+    margin = 36 * s
     img = Image.new("RGB", (width, height), PALETTE["creme"])
     draw = ImageDraw.Draw(img)
 
-    f_brand = _load_font(BOLD_FONT_CANDIDATES, 22)
-    f_handle = _load_font(REGULAR_FONT_CANDIDATES, 19)
-    f_pill_sm = _load_font(BOLD_FONT_CANDIDATES, 15)
-    f_title = _load_font(BOLD_FONT_CANDIDATES, 34)
-    f_notes = _load_font(REGULAR_FONT_CANDIDATES, 18)
-    f_mkt_best = _load_font(BOLD_FONT_CANDIDATES, 28)
-    f_mkt = _load_font(BOLD_FONT_CANDIDATES, 26)
-    f_price_best = _load_font(BOLD_FONT_CANDIDATES, 38)
-    f_price = _load_font(BOLD_FONT_CANDIDATES, 35)
-    f_sub = _load_font(REGULAR_FONT_CANDIDATES, 18)
+    f_brand = _load_font(BOLD_FONT_CANDIDATES, 22 * s)
+    f_handle = _load_font(REGULAR_FONT_CANDIDATES, 19 * s)
+    f_pill_sm = _load_font(BOLD_FONT_CANDIDATES, 16 * s)
+    f_title = _load_font(BOLD_FONT_CANDIDATES, 34 * s)
+    f_notes = _load_font(REGULAR_FONT_CANDIDATES, 18 * s)
+    f_mkt_best = _load_font(BOLD_FONT_CANDIDATES, 28 * s)
+    f_mkt = _load_font(BOLD_FONT_CANDIDATES, 26 * s)
+    f_price_best = _load_font(BOLD_FONT_CANDIDATES, 38 * s)
+    f_price = _load_font(BOLD_FONT_CANDIDATES, 35 * s)
+    f_price_old = _load_font(REGULAR_FONT_CANDIDATES, 18 * s)
+    f_sub = _load_font(REGULAR_FONT_CANDIDATES, 20 * s)
 
     # Barra superior terracota
-    draw.rectangle([0, 0, width, 10], fill=PALETTE["terracota"])
+    draw.rectangle([0, 0, width, 10 * s], fill=PALETTE["terracota"])
 
     # Cabeçalho compacto
-    header_y = 24
-    has_icon = _paste_rounded_icon(img, BRAND_ICON_PATH, margin, header_y - 4, size=36, radius=8)
-    brand_x = margin + 36 + 12 if has_icon else margin
-    draw.text((brand_x, header_y + 1), BRAND_NAME.upper(), font=f_brand, fill=PALETTE["terracota"])
+    header_y = 24 * s
+    has_icon = _paste_rounded_icon(
+        img, BRAND_ICON_PATH, margin, header_y - 4 * s, size=36 * s, radius=8 * s
+    )
+    brand_x = margin + (36 + 12) * s if has_icon else margin
+    draw.text((brand_x, header_y + 1 * s), BRAND_NAME.upper(), font=f_brand, fill=PALETTE["terracota"])
     bw = _text_width(draw, BRAND_NAME.upper(), f_brand)
 
     _draw_pill(
         draw,
-        brand_x + bw + 14,
-        header_y - 1,
+        brand_x + bw + 14 * s,
+        header_y - 1 * s,
         comp["categoria"],
         f_pill_sm,
         PALETTE["terracota"],
         "#FFFFFF",
-        pad_x=14,
-        pad_y=5,
+        pad_x=14 * s,
+        pad_y=7 * s,
     )
 
     hw = _text_width(draw, BRAND_HANDLE, f_handle)
-    draw.text((width - margin - hw, header_y + 4), BRAND_HANDLE, font=f_handle, fill=PALETTE["cinza"])
+    draw.text((width - margin - hw, header_y + 4 * s), BRAND_HANDLE, font=f_handle, fill=PALETTE["cinza"])
 
-    main_top = 78
-    main_bottom = 568
+    main_top = 78 * s
+    main_bottom = 568 * s
     main_h = main_bottom - main_top
 
     if prod_img is not None:
         photo_x = margin
-        photo_w = 376
+        photo_w = 376 * s
         draw.rounded_rectangle(
             [photo_x, main_top, photo_x + photo_w, main_bottom],
-            radius=20,
+            radius=20 * s,
             fill=PALETTE["superficie"],
             outline=PALETTE["borda"],
-            width=2,
+            width=2 * s,
         )
         badge_txt = "Menor histórico" if comp.get("eh_menor_historico") else comp.get("destaque")
-        top_img_pad = 16
+        top_img_pad = 16 * s
         if badge_txt:
             _draw_pill(
                 draw,
-                photo_x + 16,
-                main_top + 16,
+                photo_x + 16 * s,
+                main_top + 16 * s,
                 str(badge_txt),
                 f_pill_sm,
                 PALETTE["verde_claro"],
                 PALETTE["verde"],
-                pad_x=14,
-                pad_y=5,
+                pad_x=14 * s,
+                pad_y=7 * s,
             )
-            top_img_pad = 54
+            top_img_pad = 54 * s
         _paste_product_photo(
             img,
             prod_img,
@@ -278,10 +374,10 @@ def _render_telegram_card(
             main_top,
             photo_w,
             main_h,
-            pad=18,
+            pad=18 * s,
             top_pad=top_img_pad,
         )
-        col_x = photo_x + photo_w + 26
+        col_x = photo_x + photo_w + 26 * s
         col_w = width - margin - col_x
     else:
         col_x = margin
@@ -291,44 +387,71 @@ def _render_telegram_card(
     title_lines = _wrap_text(draw, comp["nome"], f_title, col_w, max_lines=2)
     for line in title_lines:
         draw.text((col_x, y), line, font=f_title, fill=PALETTE["carvao"])
-        y += 40
+        y += 40 * s
 
     if comp.get("notas"):
-        y += 4
+        y += 4 * s
         note_txt = _truncate_text(draw, str(comp["notas"]), f_notes, col_w)
         draw.text((col_x, y), note_txt, font=f_notes, fill=PALETTE["cinza"])
-        y += 28
+        y += 28 * s
     else:
-        y += 8
+        y += 8 * s
 
     # Linhas de comparação das lojas ocupando o restante da coluna direita
     ofertas = (comp.get("ofertas") or [])[:4]
-    avail_rows_h = max(120, main_bottom - y)
+    avail_rows_h = max(120 * s, main_bottom - y)
     num_ofertas = max(1, len(ofertas))
-    gap = 10 if num_ofertas >= 4 else 14
-    row_h = min(114, max(76, (avail_rows_h - gap * (num_ofertas - 1)) // num_ofertas))
+    gap = (10 if num_ofertas >= 4 else 14) * s
+    has_any_coupon = any(_applied_coupon(o) is not None for o in ofertas)
+    max_row_h = (124 if has_any_coupon else 114) * s
+    row_h = min(max_row_h, max(76 * s, (avail_rows_h - gap * (num_ofertas - 1)) // num_ofertas))
 
     for idx, oferta in enumerate(ofertas):
         is_best = idx == 0
         row_bg = PALETTE["verde_claro"] if is_best else PALETTE["superficie"]
         row_outline = PALETTE["verde"] if is_best else PALETTE["borda"]
-        outline_w = 4 if is_best else 2
+        outline_w = (4 if is_best else 2) * s
 
         draw.rounded_rectangle(
             [col_x, y, col_x + col_w, y + row_h],
-            radius=18,
+            radius=18 * s,
             fill=row_bg,
             outline=row_outline,
             width=outline_w,
         )
 
-        pad_x = 22
-        price_str = format_brl(oferta["preco"])
+        pad_x = 22 * s
+        eff_price = _effective_price(oferta)
+        ci = _applied_coupon(oferta)
+        price_str = format_brl(eff_price)
         f_p = f_price_best if is_best else f_price
         pw_price = _text_width(draw, price_str, f_p)
         ph_price = _text_height(draw, price_str, f_p)
         price_x = col_x + col_w - pad_x - pw_price
-        price_y = y + (row_h - ph_price) // 2 - 4
+        left_block_limit = price_x
+
+        if ci:
+            old_str = f"de {format_brl(oferta['preco'])}"
+            pw_old = _text_width(draw, old_str, f_price_old)
+            ph_old = _text_height(draw, old_str, f_price_old)
+            old_x = col_x + col_w - pad_x - pw_old
+            left_block_limit = min(price_x, old_x)
+            stack_gap = 6 * s
+            total_stack_h = ph_old + stack_gap + ph_price
+            old_y = y + (row_h - total_stack_h) // 2 - 2 * s
+            price_y = old_y + ph_old + stack_gap
+            _draw_strikethrough_text(
+                draw,
+                old_x,
+                old_y,
+                old_str,
+                f_price_old,
+                PALETTE["cinza"],
+                line_width=max(2, int(1.5 * s)),
+            )
+        else:
+            price_y = y + (row_h - ph_price) // 2 - 4 * s
+
         draw.text(
             (price_x, price_y),
             price_str,
@@ -338,67 +461,81 @@ def _render_telegram_card(
 
         f_m = f_mkt_best if is_best else f_mkt
         mkt_name = oferta["marketplace"]
-        top_row_y = y + (14 if row_h >= 94 else 10)
+        sub_txt = _format_row_subline(oferta)
+        if sub_txt:
+            top_row_y = y + (16 if row_h >= 100 * s else 12) * s
+        else:
+            mkt_h = _text_height(draw, mkt_name, f_m)
+            top_row_y = y + (row_h - mkt_h) // 2 - 3 * s
         draw.text((col_x + pad_x, top_row_y), mkt_name, font=f_m, fill=PALETTE["carvao"])
         mkt_w = _text_width(draw, mkt_name, f_m)
 
         if is_best:
             _draw_pill(
                 draw,
-                col_x + pad_x + mkt_w + 12,
-                top_row_y + 1,
+                col_x + pad_x + mkt_w + 12 * s,
+                top_row_y + 1 * s,
                 "MENOR PREÇO",
                 f_pill_sm,
                 PALETTE["verde"],
                 "#FFFFFF",
-                pad_x=12,
-                pad_y=4,
+                pad_x=12 * s,
+                pad_y=6 * s,
             )
 
-        sub_txt = _format_row_subline(oferta)
-        max_sub_w = max(120, price_x - (col_x + pad_x) - 18)
-        sub_txt = _truncate_text(draw, sub_txt, f_sub, max_sub_w)
-        sub_y = top_row_y + (44 if row_h >= 94 else 38)
-        draw.text(
-            (col_x + pad_x, sub_y),
-            sub_txt,
-            font=f_sub,
-            fill=PALETTE["verde"] if is_best else PALETTE["cinza"],
-        )
+        if sub_txt:
+            max_sub_w = max(120 * s, left_block_limit - (col_x + pad_x) - 18 * s)
+            sub_txt = _truncate_text(draw, sub_txt, f_sub, max_sub_w)
+            sub_y = top_row_y + (46 if row_h >= 100 * s else 40) * s
+            draw.text(
+                (col_x + pad_x, sub_y),
+                sub_txt,
+                font=f_sub,
+                fill=PALETTE["verde"] if is_best else PALETTE["cinza"],
+            )
 
         y += row_h + gap
 
     # Banner inferior de economia (full width)
-    banner_y = 582
-    banner_h = 70
+    banner_y = 582 * s
+    banner_h = 70 * s
     draw.rounded_rectangle(
         [margin, banner_y, width - margin, banner_y + banner_h],
-        radius=16,
+        radius=16 * s,
         fill=PALETTE["verde"],
     )
 
+    melhor = comp.get("melhor_oferta")
+    ci_best = _applied_coupon(melhor) if melhor else None
     if comp.get("economia_reais", 0) > 0:
         econ_txt = f"Economize até {format_brl(comp['economia_reais'])} ({comp['economia_pct']:.0f}%)"
-    elif comp.get("melhor_oferta"):
-        econ_txt = f"Melhor oferta hoje: {format_brl(comp['melhor_oferta']['preco'])}"
+    elif melhor and ci_best:
+        econ_txt = (
+            f"Com cupom {ci_best['codigo']}: {format_brl(_effective_price(melhor))} "
+            f"(-{format_brl(ci_best['desconto_reais'])})"
+        )
+    elif melhor:
+        econ_txt = f"Melhor oferta hoje: {format_brl(_effective_price(melhor))}"
     else:
         econ_txt = f"Comparativo verificado pelo {BRAND_NAME}"
 
     if comp.get("eh_menor_historico"):
         suffix = "Menor preço do nosso histórico!"
+    elif ci_best:
+        suffix = f"Aplique {ci_best['codigo']} no carrinho"
     elif comp.get("media_historica"):
         suffix = f"Média histórica: {format_brl(comp['media_historica'])}"
     else:
         suffix = "Comparativo verificado hoje"
 
     banner_line = f"{econ_txt}  •  {suffix}"
-    f_ban = _load_font(BOLD_FONT_CANDIDATES, 26)
-    if _text_width(draw, banner_line, f_ban) > (width - margin * 2 - 40):
-        f_ban = _load_font(BOLD_FONT_CANDIDATES, 22)
+    f_ban = _load_font(BOLD_FONT_CANDIDATES, 26 * s)
+    if _text_width(draw, banner_line, f_ban) > (width - margin * 2 - 40 * s):
+        f_ban = _load_font(BOLD_FONT_CANDIDATES, 22 * s)
     bw_ban = _text_width(draw, banner_line, f_ban)
     bh_ban = _text_height(draw, banner_line, f_ban)
     draw.text(
-        ((width - bw_ban) // 2, banner_y + (banner_h - bh_ban) // 2 - 3),
+        ((width - bw_ban) // 2, banner_y + (banner_h - bh_ban) // 2 - 3 * s),
         banner_line,
         font=f_ban,
         fill="#FFFFFF",
@@ -545,25 +682,43 @@ def _render_card(
         )
 
         inner_x = margin + 28
-        top_y = y + (28 if is_story else 20)
+        sub_txt = _format_row_subline(oferta)
+        mkt_name = oferta["marketplace"]
+        if sub_txt:
+            top_y = y + (28 if is_story else 20)
+        else:
+            mkt_h = _text_height(draw, mkt_name, f_mkt)
+            top_y = y + (row_h - mkt_h) // 2 - 3
 
-        # Right side: Price + previous price (calculado antes para evitar colisão)
-        price_str = format_brl(oferta["preco"])
+        # Right side: Price + previous/full price (calculado antes para evitar colisão)
+        eff_price = _effective_price(oferta)
+        ci = _applied_coupon(oferta)
+        price_str = format_brl(eff_price)
         pw_price = _text_width(draw, price_str, f_price)
         price_color = PALETTE["verde"] if is_best else PALETTE["carvao"]
         price_x = width - margin - 28 - pw_price
         price_y = y + (32 if is_story else 24)
         draw.text((price_x, price_y), price_str, font=f_price, fill=price_color)
 
-        if oferta.get("preco_anterior") and oferta["preco_anterior"] > oferta["preco"]:
+        left_limit_x = price_x
+        if ci:
+            old_str = f"de {format_brl(oferta['preco'])}"
+            ow = _text_width(draw, old_str, f_old)
+            old_x = width - margin - 28 - ow
+            left_limit_x = min(price_x, old_x)
+            old_y = price_y + (54 if is_story else 46)
+            _draw_strikethrough_text(
+                draw, old_x, old_y, old_str, f_old, PALETTE["cinza"], line_width=2
+            )
+        elif oferta.get("preco_anterior") and oferta["preco_anterior"] > oferta["preco"]:
             old_str = f"antes {format_brl(oferta['preco_anterior'])}"
             ow = _text_width(draw, old_str, f_old)
             old_x = width - margin - 28 - ow
+            left_limit_x = min(price_x, old_x)
             old_y = price_y + (54 if is_story else 46)
             draw.text((old_x, old_y), old_str, font=f_old, fill=PALETTE["cinza"])
 
         # Marketplace name + badge
-        mkt_name = oferta["marketplace"]
         draw.text((inner_x, top_y), mkt_name, font=f_mkt, fill=PALETTE["carvao"])
         mkt_w = _text_width(draw, mkt_name, f_mkt)
         if is_best:
@@ -580,11 +735,11 @@ def _render_card(
             )
 
         # Sub-info (frete / cupom) truncada com folga antes do preço
-        sub_txt = _format_row_subline(oferta)
-        max_sub_w = max(160, price_x - inner_x - 24)
-        sub_txt = _truncate_text(draw, sub_txt, f_meta, max_sub_w)
-        sub_color = PALETTE["verde"] if is_best else PALETTE["cinza"]
-        draw.text((inner_x, top_y + (60 if is_story else 50)), sub_txt, font=f_meta, fill=sub_color)
+        if sub_txt:
+            max_sub_w = max(160, left_limit_x - inner_x - 24)
+            sub_txt = _truncate_text(draw, sub_txt, f_meta, max_sub_w)
+            sub_color = PALETTE["verde"] if is_best else PALETTE["cinza"]
+            draw.text((inner_x, top_y + (60 if is_story else 50)), sub_txt, font=f_meta, fill=sub_color)
 
         y += row_h + row_gap
 
@@ -601,15 +756,24 @@ def _render_card(
         fill=PALETTE["verde"],
     )
 
+    melhor = comp.get("melhor_oferta")
+    ci_best = _applied_coupon(melhor) if melhor else None
     if comp.get("economia_reais", 0) > 0:
         headline = f"Economize até {format_brl(comp['economia_reais'])} ({comp['economia_pct']:.0f}%)"
-    elif comp.get("melhor_oferta"):
-        headline = f"Melhor oferta hoje: {format_brl(comp['melhor_oferta']['preco'])}"
+    elif melhor and ci_best:
+        headline = (
+            f"Com cupom {ci_best['codigo']}: {format_brl(_effective_price(melhor))} "
+            f"(-{format_brl(ci_best['desconto_reais'])})"
+        )
+    elif melhor:
+        headline = f"Melhor oferta hoje: {format_brl(_effective_price(melhor))}"
     else:
         headline = f"Comparativo verificado pelo {BRAND_NAME}"
 
     if comp.get("eh_menor_historico"):
         subline = "Menor preço já registrado no nosso histórico monitorado"
+    elif ci_best:
+        subline = f"Copie {ci_best['codigo']} e aplique no carrinho antes de finalizar"
     elif comp.get("media_historica"):
         subline = f"Média histórica recente: {format_brl(comp['media_historica'])}"
     else:
@@ -633,7 +797,7 @@ def _render_card(
     # Footer
     draw.line([margin, footer_y, width - margin, footer_y], fill=PALETTE["borda"], width=2)
     cta = f"Links atualizados na bio ({BRAND_HANDLE}) e no Telegram"
-    disclaimer = "Preços e estoques podem variar sem aviso prévio • Divulgação via links de afiliado"
+    disclaimer = "Preços cheios • Descontos por pagamento (Pix)/cupons e variação nas lojas • Links de afiliado"
     cw = _text_width(draw, cta, f_footer)
     dw = _text_width(draw, disclaimer, f_footer_sub)
     draw.text(((width - cw) // 2, footer_y + 20), cta, font=f_footer, fill=PALETTE["carvao"])

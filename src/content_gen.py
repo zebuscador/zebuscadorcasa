@@ -18,6 +18,38 @@ def format_brl(value: float | int | None) -> str:
     return f"R$ {formatted}"
 
 
+def _effective_price(oferta: dict[str, Any]) -> float:
+    """Retorna o preço efetivo da oferta (com cupom aplicado se disponível)."""
+    val = oferta.get("preco_final")
+    return float(val if val is not None else oferta["preco"])
+
+
+def _applied_coupon(oferta: dict[str, Any]) -> dict[str, Any] | None:
+    """Retorna metadados do cupom se ele estiver ativo e reduzindo o preço."""
+    ci = oferta.get("cupom_info")
+    if not isinstance(ci, dict) or not ci.get("aplicavel"):
+        return None
+    if _effective_price(oferta) + 1e-9 >= float(oferta["preco"]):
+        return None
+    return ci
+
+
+def _format_coupon_rules_short(ci: dict[str, Any]) -> str:
+    """Resumo curto de compra mínima, teto e validade de um cupom."""
+    parts: list[str] = []
+    if ci.get("compra_minima"):
+        parts.append(f"Mín.: {ci['compra_minima']}")
+    if ci.get("desconto_maximo"):
+        parts.append(f"Máx.: {ci['desconto_maximo']}")
+    val = str(ci.get("validade") or "").strip()
+    if val:
+        if re.match(r"^(?:somente|apenas|s[oó]|hoje)\b", val, re.IGNORECASE):
+            parts.append(f"Válido {val}")
+        else:
+            parts.append(f"Válido até {val}")
+    return " • ".join(parts)
+
+
 def _format_offer_note(oferta: dict[str, Any]) -> str:
     """Formata frete/pagamento e cupom sem parênteses duplicados."""
     parts: list[str] = []
@@ -26,7 +58,7 @@ def _format_offer_note(oferta: dict[str, Any]) -> str:
         clean_frete = re.sub(r"\s*\(([^)]+)\)", r" • \1", frete_raw)
         clean_frete = clean_frete.strip(" •")
         parts.append(clean_frete)
-    if oferta.get("cupom"):
+    if oferta.get("cupom") and not _applied_coupon(oferta):
         parts.append(f"Cupom: {oferta['cupom']}")
     return " • ".join(parts)
 
@@ -45,16 +77,45 @@ def _build_telegram_html(comp: dict[str, Any], site_url: str) -> str:
     lines.append(f"🏠 <b>{nome}</b>")
     lines.append("")
 
+    any_applied_coupon = any(_applied_coupon(o) is not None for o in ofertas)
+
     if melhor:
         mkt = html.escape(melhor["marketplace"])
-        preco = html.escape(format_brl(melhor["preco"]))
-        lines.append(f"✅ <b>Menor preço hoje: {preco} na {mkt}</b>")
+        prep_best = "no" if melhor["marketplace"] == "Mercado Livre" else "na"
+        eff_best = _effective_price(melhor)
+        preco_txt = html.escape(format_brl(eff_best))
+        ci_best = _applied_coupon(melhor)
+
+        if ci_best:
+            full_txt = html.escape(format_brl(melhor["preco"]))
+            lines.append(
+                f"✅ <b>Menor preço estimado: {preco_txt} {prep_best} {mkt}</b> "
+                f"(com cupom • preço cheio {full_txt})"
+            )
+        else:
+            lines.append(f"✅ <b>Menor preço hoje: {preco_txt} {prep_best} {mkt}</b>")
+
         if comp.get("economia_reais", 0) > 0:
             econ = html.escape(format_brl(comp["economia_reais"]))
             pct = comp["economia_pct"]
             lines.append(f"💰 Economia de até <b>{econ} ({pct:.0f}%)</b> comparando as lojas")
-        if melhor.get("cupom"):
+        elif ci_best:
+            econ_c = html.escape(format_brl(ci_best["desconto_reais"]))
+            lines.append(f"💰 Desconto estimado de <b>{econ_c}</b> usando o cupom")
+
+        if ci_best:
+            cod = html.escape(str(ci_best["codigo"]))
+            desc_c = (
+                f" — <b>{html.escape(str(ci_best['desconto_texto']))}</b>"
+                if ci_best.get("desconto_texto")
+                else ""
+            )
+            rules_c = _format_coupon_rules_short(ci_best)
+            rules_suffix = f" ({html.escape(rules_c)})" if rules_c else ""
+            lines.append(f"🎟 Cupom: <code>{cod}</code>{desc_c}{rules_suffix}")
+        elif melhor.get("cupom"):
             lines.append(f"🎟 Cupom: <code>{html.escape(melhor['cupom'])}</code>")
+
         if comp.get("eh_menor_historico"):
             lines.append("📉 <b>Menor preço do nosso histórico!</b>")
         elif comp.get("media_historica"):
@@ -68,10 +129,19 @@ def _build_telegram_html(comp: dict[str, Any], site_url: str) -> str:
         lines.append("")
         for idx, oferta in enumerate(ofertas):
             mkt = html.escape(oferta["marketplace"])
-            preco = html.escape(format_brl(oferta["preco"]))
+            eff_p = _effective_price(oferta)
+            preco = html.escape(format_brl(eff_p))
             link = html.escape(oferta["link_afiliado"], quote=True)
             prefix = "🥇" if idx == 0 else "▫️"
-            lines.append(f"{prefix} <b>{mkt} — {preco}</b>")
+            ci_of = _applied_coupon(oferta)
+            if ci_of:
+                full_p = html.escape(format_brl(oferta["preco"]))
+                cod_of = html.escape(str(ci_of["codigo"]))
+                lines.append(
+                    f"{prefix} <b>{mkt} — {preco}</b> (de {full_p} com cupom <code>{cod_of}</code>)"
+                )
+            else:
+                lines.append(f"{prefix} <b>{mkt} — {preco}</b>")
             nota = _format_offer_note(oferta)
             if nota:
                 lines.append(html.escape(nota))
@@ -79,9 +149,19 @@ def _build_telegram_html(comp: dict[str, Any], site_url: str) -> str:
             lines.append(f'🔗 <a href="{link}">Ver oferta {prep} {mkt}</a>')
             lines.append("")
 
+    if any_applied_coupon:
+        lines.append(
+            "💡 Copie o código acima e cole na área de cupons do carrinho antes de finalizar para garantir o desconto!"
+        )
+
+    lines.append(
+        "💡 <b>Comparativo pelo preço cheio</b> — ao abrir a loja, ainda podem entrar "
+        "<b>descontos pela forma de pagamento</b> e <b>cupons</b>!"
+    )
+    lines.append("")
     lines.append(
         f"<i>{html.escape(BRAND_NAME)} ({html.escape(BRAND_HANDLE)}) • "
-        "Links de afiliado. Preços sujeitos a alteração.</i>"
+        "Links de afiliado. Preços e estoques sujeitos a alteração pelas lojas.</i>"
     )
     return "\n".join(lines)
 
@@ -101,10 +181,26 @@ def _build_whatsapp_text(comp: dict[str, Any], site_url: str) -> str:
         lines.append(f"🔥 _{comp['destaque']}_")
     lines.append("")
 
+    any_applied_coupon = any(_applied_coupon(o) is not None for o in ofertas)
+
     if melhor:
-        lines.append(f"✅ *Menor preço hoje:* {format_brl(melhor['preco'])} na *{melhor['marketplace']}*")
-        if melhor.get("cupom"):
-            lines.append(f"🎟 *Cupom:* `{melhor['cupom']}`")
+        eff_best = _effective_price(melhor)
+        ci_best = _applied_coupon(melhor)
+        if ci_best:
+            lines.append(
+                f"✅ *Menor preço estimado:* {format_brl(eff_best)} na *{melhor['marketplace']}* "
+                f"(com cupom • cheio {format_brl(melhor['preco'])})"
+            )
+            rules_c = _format_coupon_rules_short(ci_best)
+            desc_c = f" ({ci_best['desconto_texto']})" if ci_best.get("desconto_texto") else ""
+            rules_txt = f" — {rules_c}" if rules_c else ""
+            lines.append(f"🎟 *Cupom:* `{ci_best['codigo']}`{desc_c}{rules_txt}")
+        else:
+            lines.append(
+                f"✅ *Menor preço hoje:* {format_brl(eff_best)} na *{melhor['marketplace']}*"
+            )
+            if melhor.get("cupom"):
+                lines.append(f"🎟 *Cupom:* `{melhor['cupom']}`")
         if comp.get("eh_menor_historico"):
             lines.append("📉 *Menor preço do nosso histórico!*")
         lines.append("")
@@ -113,11 +209,24 @@ def _build_whatsapp_text(comp: dict[str, Any], site_url: str) -> str:
         lines.append("🔎 *Comparativo entre marketplaces:*")
         for idx, oferta in enumerate(ofertas):
             selo = "🥇 " if idx == 0 else "▫️ "
-            cupom_txt = f" | Cupom: {oferta['cupom']}" if oferta.get("cupom") else ""
+            eff_p = _effective_price(oferta)
+            ci_of = _applied_coupon(oferta)
+            note = _format_offer_note(oferta)
+            if ci_of:
+                cup_seg = f"de {format_brl(oferta['preco'])} c/ cupom `{ci_of['codigo']}`"
+                note_full = f"{cup_seg} • {note}" if note else cup_seg
+                note_txt = f" ({note_full})"
+            else:
+                note_txt = f" ({note})" if note else ""
             lines.append(
-                f"{selo}*{oferta['marketplace']}:* {format_brl(oferta['preco'])}{cupom_txt}\n👉 {oferta['link_afiliado']}"
+                f"{selo}*{oferta['marketplace']}:* {format_brl(eff_p)}{note_txt}\n👉 {oferta['link_afiliado']}"
             )
         lines.append("")
+
+    if any_applied_coupon:
+        lines.append(
+            "💡 _Copie o código acima e cole na área de cupons do carrinho antes de finalizar para garantir o desconto!_"
+        )
 
     if comp.get("economia_reais", 0) > 0:
         lines.append(
@@ -126,7 +235,9 @@ def _build_whatsapp_text(comp: dict[str, Any], site_url: str) -> str:
         lines.append("")
 
     lines.append(f"📲 Mais achados e comparativos: {site_url}")
-    lines.append("_Transparência: links de afiliado. Valores sujeitos a alteração sem aviso._")
+    lines.append(
+        "_Comparativo pelo preço cheio. Podem ser aplicados descontos pela forma de pagamento (como Pix) e cupons nas lojas. Links de afiliado._"
+    )
     return "\n".join(lines)
 
 
@@ -149,19 +260,44 @@ def _build_social_caption(comp: dict[str, Any]) -> str:
         lines.append(f"Raio-X de preço hoje: {comp['nome']} 🏠")
 
     lines.append("")
+    coupon_lines: list[str] = []
     for idx, oferta in enumerate(ofertas):
         tag = "✅ MELHOR PREÇO:" if idx == 0 else "•"
-        lines.append(f"{tag} {oferta['marketplace']} — {format_brl(oferta['preco'])}")
+        eff_p = _effective_price(oferta)
+        ci_of = _applied_coupon(oferta)
+        obs_parts: list[str] = []
+        if ci_of:
+            obs_parts.append(f"de {format_brl(oferta['preco'])} c/ cupom {ci_of['codigo']}")
+            rules_c = _format_coupon_rules_short(ci_of)
+            coupon_lines.append(
+                f"🎟 Cupom {oferta['marketplace']}: {ci_of['codigo']}"
+                + (f" ({ci_of['desconto_texto']})" if ci_of.get("desconto_texto") else "")
+                + (f" • {rules_c}" if rules_c else "")
+            )
+        if oferta.get("frete_info"):
+            obs_parts.append(str(oferta["frete_info"]))
+        obs_txt = f" ({' • '.join(obs_parts)})" if obs_parts else ""
+        lines.append(f"{tag} {oferta['marketplace']} — {format_brl(eff_p)}{obs_txt}")
 
     lines.append("")
-    if melhor and melhor.get("cupom"):
+    for cl in coupon_lines:
+        lines.append(cl)
+    if coupon_lines:
+        lines.append(
+            "💡 Copie o código e cole na área de cupons do carrinho antes de finalizar para garantir o desconto!"
+        )
+    elif melhor and melhor.get("cupom"):
         lines.append(f"🎟 Cupom encontrado na loja campeã: {melhor['cupom']}")
+
+    lines.append(
+        "ℹ️ Valores pelo preço cheio (ou preço estimado com cupom indicado); na loja ainda podem entrar descontos no Pix."
+    )
     if comp.get("eh_menor_historico"):
         lines.append("📉 E atenção: está no menor valor do nosso histórico monitorado.")
     elif comp.get("media_historica"):
         lines.append(f"📊 Média que acompanhamos recentemente: {format_brl(comp['media_historica'])}.")
 
-    if maior and melhor and maior > melhor["preco"]:
+    if maior and melhor and maior > _effective_price(melhor):
         lines.append(
             f"Quem pesquisa antes de clicar economiza {comp['economia_pct']:.0f}% só escolhendo a loja certa."
         )
@@ -183,13 +319,17 @@ def _build_video_script(comp: dict[str, Any]) -> str:
     nome = comp["nome"]
 
     melhor_loja = melhor["marketplace"] if melhor else "a loja mais barata"
-    melhor_preco = format_brl(melhor["preco"]) if melhor else "—"
+    melhor_preco = format_brl(_effective_price(melhor)) if melhor else "—"
     maior_preco = format_brl(maior) if maior else "—"
     econ = format_brl(comp.get("economia_reais", 0))
 
     linhas_lojas = "\n".join(
-        f"- **{o['marketplace']}:** {format_brl(o['preco'])}"
-        + (f" (cupom `{o['cupom']}`)" if o.get("cupom") else "")
+        f"- **{o['marketplace']}:** {format_brl(_effective_price(o))}"
+        + (
+            f" (de {format_brl(o['preco'])} com cupom `{o['cupom']}` — aplicar no carrinho)"
+            if _applied_coupon(o)
+            else (f" (cupom `{o['cupom']}`)" if o.get("cupom") else "")
+        )
         for o in ofertas
     )
 
@@ -208,6 +348,13 @@ def _build_video_script(comp: dict[str, Any]) -> str:
         if media_hist
         else f'> "Comparando as lojas hoje, dá pra economizar até **{econ}** comprando no lugar certo."'
     )
+
+    cupom_script = ""
+    if melhor and _applied_coupon(melhor):
+        ci_m = _applied_coupon(melhor)
+        cupom_script = f'> "Mas atenção: copie o cupom **{ci_m["codigo"]}** e aplique no carrinho antes de finalizar para cair para **{melhor_preco}**!"'
+    elif melhor and melhor.get("cupom"):
+        cupom_script = f'> "E ainda tem o cupom **{melhor["cupom"]}** ativo no momento da pesquisa."'
 
     return f"""# Roteiro de Vídeo Curto (Reels / TikTok / Shorts)
 
@@ -229,7 +376,7 @@ def _build_video_script(comp: dict[str, Any]) -> str:
 
 ## 18s–25s | Histórico e Veredito
 {veredito_linha}
-{f'> "E ainda tem o cupom **{melhor["cupom"]}** ativo no momento da pesquisa."' if melhor and melhor.get("cupom") else ""}
+{cupom_script}
 
 ## 25s–30s | Chamada para Ação (CTA)
 > "Todos os links comparados estão no link da bio e no canal **{BRAND_HANDLE}** no Telegram. Salva esse vídeo para não pagar mais caro depois!"

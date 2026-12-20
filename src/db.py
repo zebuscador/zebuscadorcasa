@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -124,6 +124,13 @@ def init_db(db_path: Path = DB_PATH) -> Path:
                 ON campanhas(ativo, atualizado_em);
             """
         )
+        existing_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(cupons)").fetchall()
+        }
+        if "titulo" not in existing_cols:
+            conn.execute("ALTER TABLE cupons ADD COLUMN titulo TEXT;")
+        if "expira_em" not in existing_cols:
+            conn.execute("ALTER TABLE cupons ADD COLUMN expira_em TEXT;")
     return db_path
 
 
@@ -183,6 +190,7 @@ def registrar_oferta(
     vendedor: str | None = None,
     frete_info: str | None = None,
     coletado_em: str | None = None,
+    substituir_historico_hoje: bool = False,
     db_path: Path = DB_PATH,
 ) -> int:
     """Desativa ofertas anteriores do mesmo marketplace e registra oferta + histórico."""
@@ -223,6 +231,15 @@ def registrar_oferta(
                 timestamp,
             ),
         )
+        if substituir_historico_hoje:
+            conn.execute(
+                """
+                DELETE FROM historico_precos
+                WHERE produto_id = ? AND marketplace = ?
+                  AND substr(coletado_em, 1, 10) = substr(?, 1, 10)
+                """,
+                (produto_id, marketplace, timestamp),
+            )
         conn.execute(
             """
             INSERT INTO historico_precos (produto_id, marketplace, preco, coletado_em)
@@ -307,10 +324,29 @@ def seed_from_json(seed_path: Path, db_path: Path = DB_PATH) -> int:
 
 
 def listar_comparativos(
-    produto_id: str | None = None, db_path: Path = DB_PATH
+    produto_id: str | None = None,
+    db_path: Path = DB_PATH,
+    ref_date: date | None = None,
 ) -> list[dict[str, Any]]:
-    """Retorna produtos com ofertas ordenadas pelo menor preço e métricas históricas."""
+    """Retorna produtos com ofertas ordenadas pelo menor preço efetivo e métricas históricas."""
+    from src.coupon_parser import calculate_coupon_discount
+
+    today_iso = (ref_date or date.today()).isoformat()
     with get_connection(db_path) as conn:
+        coupon_rows = conn.execute(
+            "SELECT * FROM cupons ORDER BY ativo DESC, atualizado_em DESC, id DESC"
+        ).fetchall()
+        by_mkt_code: dict[tuple[str, str], dict[str, Any]] = {}
+        by_code: dict[str, dict[str, Any]] = {}
+        for cr in coupon_rows:
+            cdict = dict(cr)
+            code_u = str(cdict.get("codigo") or "").strip().upper()
+            mkt_l = str(cdict.get("marketplace") or "").strip().lower()
+            if not code_u:
+                continue
+            by_mkt_code.setdefault((mkt_l, code_u), cdict)
+            by_code.setdefault(code_u, cdict)
+
         if produto_id:
             prod_rows = conn.execute(
                 "SELECT * FROM produtos WHERE id = ? ORDER BY atualizado_em DESC",
@@ -332,7 +368,60 @@ def listar_comparativos(
                 """,
                 (pid,),
             ).fetchall()
-            ofertas = [dict(row) for row in offer_rows]
+
+            ofertas: list[dict[str, Any]] = []
+            for row in offer_rows:
+                o = dict(row)
+                base_price = round(float(o["preco"]), 2)
+                o["preco"] = base_price
+                o["preco_final"] = base_price
+                o["cupom_info"] = None
+
+                raw_cupom = str(o.get("cupom") or "").strip().upper()
+                if raw_cupom:
+                    mkt_l = str(o.get("marketplace") or "").strip().lower()
+                    cup_row = (
+                        by_mkt_code.get((mkt_l, raw_cupom))
+                        or by_mkt_code.get(("outros", raw_cupom))
+                        or by_code.get(raw_cupom)
+                    )
+                    if cup_row:
+                        exp = str(cup_row.get("expira_em") or "").strip()
+                        is_expired = bool(exp and exp < today_iso)
+                        if not cup_row.get("ativo") or is_expired:
+                            o["cupom"] = None
+                        else:
+                            calc = calculate_coupon_discount(base_price, cup_row)
+                            o["cupom"] = raw_cupom
+                            o["cupom_info"] = {
+                                "id": cup_row["id"],
+                                "codigo": raw_cupom,
+                                "marketplace": cup_row.get("marketplace"),
+                                "titulo": cup_row.get("titulo"),
+                                "desconto_texto": cup_row.get("desconto_texto"),
+                                "compra_minima": cup_row.get("compra_minima"),
+                                "desconto_maximo": cup_row.get("desconto_maximo"),
+                                "validade": cup_row.get("validade"),
+                                "expira_em": cup_row.get("expira_em"),
+                                "aplicavel": bool(calc["aplicavel"]),
+                                "desconto_reais": float(calc["desconto_reais"]),
+                                "preco_com_cupom": float(calc["preco_com_cupom"]),
+                                "motivo_nao_aplicavel": calc.get("motivo_nao_aplicavel"),
+                            }
+                            if calc["aplicavel"]:
+                                o["preco_final"] = float(calc["preco_com_cupom"])
+                    else:
+                        o["cupom"] = raw_cupom
+
+                ofertas.append(o)
+
+            ofertas.sort(
+                key=lambda item: (
+                    float(item["preco_final"]),
+                    float(item["preco"]),
+                    -int(item["id"]),
+                )
+            )
 
             hist_row = conn.execute(
                 """
@@ -348,12 +437,16 @@ def listar_comparativos(
             ).fetchone()
 
             melhor_oferta = ofertas[0] if ofertas else None
-            maior_preco = max((o["preco"] for o in ofertas), default=None)
+            maior_preco = max((float(o["preco_final"]) for o in ofertas), default=None)
 
             economia_reais = 0.0
             economia_pct = 0.0
-            if melhor_oferta and maior_preco and maior_preco > melhor_oferta["preco"]:
-                economia_reais = round(maior_preco - melhor_oferta["preco"], 2)
+            if (
+                melhor_oferta
+                and maior_preco is not None
+                and maior_preco > float(melhor_oferta["preco_final"])
+            ):
+                economia_reais = round(maior_preco - float(melhor_oferta["preco_final"]), 2)
                 economia_pct = round((economia_reais / maior_preco) * 100, 1)
 
             tem_historico_real = bool(
@@ -411,6 +504,118 @@ def remover_produto(produto_id: str, db_path: Path = DB_PATH) -> bool:
         return cur.rowcount > 0
 
 
+def obter_oferta(offer_id: int, db_path: Path = DB_PATH) -> dict[str, Any] | None:
+    """Busca uma oferta específica pelo ID."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM ofertas WHERE id = ?", (int(offer_id),)
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def desativar_oferta_por_id(
+    offer_id: int,
+    limpar_historico_hoje: bool = True,
+    db_path: Path = DB_PATH,
+) -> dict[str, Any] | None:
+    """Desativa uma oferta ativa específica e opcionalmente remove o registro do dia no histórico."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM ofertas WHERE id = ? AND ativa = 1", (int(offer_id),)
+        ).fetchone()
+        if not row:
+            return None
+        oferta = dict(row)
+        conn.execute("UPDATE ofertas SET ativa = 0 WHERE id = ?", (int(offer_id),))
+        if limpar_historico_hoje and oferta.get("coletado_em"):
+            conn.execute(
+                """
+                DELETE FROM historico_precos
+                WHERE produto_id = ? AND marketplace = ? AND preco = ?
+                  AND substr(coletado_em, 1, 10) = substr(?, 1, 10)
+                """,
+                (
+                    oferta["produto_id"],
+                    oferta["marketplace"],
+                    float(oferta["preco"]),
+                    str(oferta["coletado_em"]),
+                ),
+            )
+        conn.execute(
+            "UPDATE produtos SET atualizado_em = ? WHERE id = ?",
+            (_now_iso(), oferta["produto_id"]),
+        )
+        return oferta
+
+
+def atualizar_imagem_produto(
+    produto_id: str, imagem_url: str | None, db_path: Path = DB_PATH
+) -> bool:
+    """Atualiza explicitamente a URL da imagem principal de um produto."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        cur = conn.execute(
+            "UPDATE produtos SET imagem_url = ?, atualizado_em = ? WHERE id = ?",
+            (imagem_url.strip() if imagem_url else None, _now_iso(), produto_id),
+        )
+        return cur.rowcount > 0
+
+
+def atualizar_cupom_oferta(
+    offer_id: int, cupom: str | None, db_path: Path = DB_PATH
+) -> dict[str, Any] | None:
+    """Vincula ou remove um código de cupom em uma oferta ativa específica."""
+    init_db(db_path)
+    cupom_clean = cupom.strip().upper() if cupom and cupom.strip() else None
+    now = _now_iso()
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM ofertas WHERE id = ? AND ativa = 1", (int(offer_id),)
+        ).fetchone()
+        if not row:
+            return None
+        conn.execute(
+            "UPDATE ofertas SET cupom = ? WHERE id = ?",
+            (cupom_clean, int(offer_id)),
+        )
+        conn.execute(
+            "UPDATE produtos SET atualizado_em = ? WHERE id = ?",
+            (now, row["produto_id"]),
+        )
+        updated = conn.execute(
+            "SELECT * FROM ofertas WHERE id = ?", (int(offer_id),)
+        ).fetchone()
+        return dict(updated) if updated else None
+
+
+def listar_produtos_com_cupom(
+    codigo: str | None = None, db_path: Path = DB_PATH
+) -> list[str]:
+    """Lista IDs de produtos com oferta ativa vinculada a algum cupom (ou a um código específico)."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        if codigo and codigo.strip():
+            rows = conn.execute(
+                """
+                SELECT DISTINCT produto_id
+                FROM ofertas
+                WHERE ativa = 1 AND UPPER(TRIM(COALESCE(cupom, ''))) = ?
+                """,
+                (codigo.strip().upper(),),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT produto_id
+                FROM ofertas
+                WHERE ativa = 1 AND TRIM(COALESCE(cupom, '')) != ''
+                """
+            ).fetchall()
+        return [str(r["produto_id"]) for r in rows]
+
+
 def remover_exemplos(db_path: Path = DB_PATH) -> list[str]:
     """Remove todos os produtos marcados com is_exemplo=1 e retorna os IDs removidos."""
     with get_connection(db_path) as conn:
@@ -452,6 +657,8 @@ def upsert_cupom(
     link: str | None = None,
     origem: str | None = None,
     observacoes: str | None = None,
+    titulo: str | None = None,
+    expira_em: str | None = None,
     ativo: bool = True,
     db_path: Path = DB_PATH,
 ) -> int:
@@ -460,13 +667,14 @@ def upsert_cupom(
     now = _now_iso()
     code_clean = codigo.strip().upper()
     flag_ativo = 1 if ativo else 0
+    titulo_clean = titulo.strip() if titulo and titulo.strip() else None
     with get_connection(db_path) as conn:
         conn.execute(
             """
             INSERT INTO cupons (
                 marketplace, codigo, desconto_texto, compra_minima, desconto_maximo,
-                validade, link, origem, observacoes, ativo, criado_em, atualizado_em
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                validade, link, origem, observacoes, titulo, expira_em, ativo, criado_em, atualizado_em
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(marketplace, codigo) DO UPDATE SET
                 desconto_texto = COALESCE(excluded.desconto_texto, cupons.desconto_texto),
                 compra_minima = COALESCE(excluded.compra_minima, cupons.compra_minima),
@@ -475,6 +683,8 @@ def upsert_cupom(
                 link = COALESCE(excluded.link, cupons.link),
                 origem = COALESCE(excluded.origem, cupons.origem),
                 observacoes = COALESCE(excluded.observacoes, cupons.observacoes),
+                titulo = COALESCE(cupons.titulo, excluded.titulo),
+                expira_em = COALESCE(excluded.expira_em, cupons.expira_em),
                 ativo = excluded.ativo,
                 atualizado_em = excluded.atualizado_em
             """,
@@ -488,6 +698,8 @@ def upsert_cupom(
                 link,
                 origem,
                 observacoes,
+                titulo_clean,
+                expira_em,
                 flag_ativo,
                 now,
                 now,
@@ -503,9 +715,12 @@ def upsert_cupom(
 def listar_cupons(
     marketplace: str | None = None,
     apenas_ativos: bool = True,
+    apenas_com_link: bool = False,
+    apenas_pendentes: bool = False,
+    ocultar_expirados: bool = True,
     db_path: Path = DB_PATH,
 ) -> list[dict[str, Any]]:
-    """Lista cupons salvos filtrando opcionalmente por marketplace e status ativo."""
+    """Lista cupons salvos com filtros por loja, status, vínculo de link e validade."""
     init_db(db_path)
     clauses: list[str] = []
     params: list[Any] = []
@@ -514,6 +729,13 @@ def listar_cupons(
     if marketplace:
         clauses.append("LOWER(marketplace) = LOWER(?)")
         params.append(marketplace)
+    if apenas_com_link:
+        clauses.append("link IS NOT NULL AND TRIM(link) != ''")
+    if apenas_pendentes:
+        clauses.append("(link IS NULL OR TRIM(link) = '')")
+    if ocultar_expirados:
+        clauses.append("(expira_em IS NULL OR expira_em >= ?)")
+        params.append(date.today().isoformat())
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with get_connection(db_path) as conn:
         rows = conn.execute(
@@ -521,6 +743,69 @@ def listar_cupons(
             tuple(params),
         ).fetchall()
         return [dict(r) for r in rows]
+
+
+def obter_cupom(cupom_id: int, db_path: Path = DB_PATH) -> dict[str, Any] | None:
+    """Busca um cupom específico pelo ID."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM cupons WHERE id = ?", (int(cupom_id),)
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def obter_cupom_por_codigo(
+    codigo: str, db_path: Path = DB_PATH
+) -> dict[str, Any] | None:
+    """Busca o cupom mais recente pelo código (case-insensitive)."""
+    init_db(db_path)
+    code_clean = codigo.strip().upper()
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM cupons WHERE UPPER(codigo) = ? ORDER BY ativo DESC, atualizado_em DESC, id DESC LIMIT 1",
+            (code_clean,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def atualizar_cupom_por_id(
+    cupom_id: int,
+    link: str | None = None,
+    titulo: str | None = None,
+    db_path: Path = DB_PATH,
+) -> bool:
+    """Atualiza link afiliado e/ou rótulo curto de um cupom pelo ID."""
+    from src.link_extractor import detect_marketplace
+
+    init_db(db_path)
+    updates: list[str] = []
+    params: list[Any] = []
+    if link is not None:
+        clean_link = link.strip()
+        inferred_mkt = detect_marketplace(clean_link)
+        updates.extend(
+            [
+                "link = ?",
+                "marketplace = CASE WHEN (marketplace IS NULL OR marketplace = 'Outros') AND ? IS NOT NULL THEN ? ELSE marketplace END",
+                "observacoes = CASE WHEN observacoes LIKE 'LINK_ORIGEM:%' THEN NULL ELSE observacoes END",
+            ]
+        )
+        params.extend([clean_link, inferred_mkt, inferred_mkt])
+    if titulo is not None:
+        updates.append("titulo = ?")
+        params.append(titulo.strip() or None)
+    if not updates:
+        return False
+
+    updates.extend(["ativo = 1", "atualizado_em = ?"])
+    params.extend([_now_iso(), int(cupom_id)])
+    with get_connection(db_path) as conn:
+        cur = conn.execute(
+            f"UPDATE cupons SET {', '.join(updates)} WHERE id = ?",
+            tuple(params),
+        )
+        return cur.rowcount > 0
 
 
 def desativar_cupom(
@@ -569,21 +854,28 @@ def atualizar_link_cupom(
     codigo: str,
     link: str,
     marketplace: str | None = None,
+    titulo: str | None = None,
     db_path: Path = DB_PATH,
 ) -> int:
-    """Atualiza o link de afiliado de um cupom existente e limpa marcador LINK_ORIGEM."""
+    """Atualiza o link de afiliado (e rótulo opcional) de um cupom existente."""
     from src.link_extractor import detect_marketplace
 
     init_db(db_path)
     code_clean = codigo.strip().upper()
     now = _now_iso()
     inferred_mkt = marketplace or detect_marketplace(link)
+    titulo_clause = ", titulo = ?" if titulo is not None else ""
+    titulo_clean = titulo.strip() or None if titulo is not None else None
     with get_connection(db_path) as conn:
         if marketplace:
+            params: list[Any] = [link.strip()]
+            if titulo is not None:
+                params.append(titulo_clean)
+            params.extend([now, code_clean, marketplace])
             cur = conn.execute(
-                """
+                f"""
                 UPDATE cupons
-                SET link = ?,
+                SET link = ?{titulo_clause},
                     observacoes = CASE
                         WHEN observacoes LIKE 'LINK_ORIGEM:%' THEN NULL
                         ELSE observacoes
@@ -592,17 +884,21 @@ def atualizar_link_cupom(
                     atualizado_em = ?
                 WHERE UPPER(codigo) = ? AND LOWER(marketplace) = LOWER(?)
                 """,
-                (link.strip(), now, code_clean, marketplace),
+                tuple(params),
             )
         else:
+            params = [link.strip(), inferred_mkt, inferred_mkt]
+            if titulo is not None:
+                params.append(titulo_clean)
+            params.extend([now, code_clean])
             cur = conn.execute(
-                """
+                f"""
                 UPDATE cupons
                 SET link = ?,
                     marketplace = CASE
                         WHEN (marketplace IS NULL OR marketplace = 'Outros') AND ? IS NOT NULL THEN ?
                         ELSE marketplace
-                    END,
+                    END{titulo_clause},
                     observacoes = CASE
                         WHEN observacoes LIKE 'LINK_ORIGEM:%' THEN NULL
                         ELSE observacoes
@@ -611,7 +907,7 @@ def atualizar_link_cupom(
                     atualizado_em = ?
                 WHERE UPPER(codigo) = ?
                 """,
-                (link.strip(), inferred_mkt, inferred_mkt, now, code_clean),
+                tuple(params),
             )
         return int(cur.rowcount)
 

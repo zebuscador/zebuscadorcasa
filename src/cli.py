@@ -7,6 +7,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from src.ai_matcher import check_gemini_api
 from src.build_site import build_site_data
 from src.card_gen import generate_cards_for_product
 from src.config import DB_PATH, OUTPUT_DIR, SEED_PATH, SITE_DATA_DIR
@@ -229,6 +230,10 @@ def cmd_inspect_link(args: argparse.Namespace) -> int:
     print(f"Afiliado      : {'sim' if info['is_affiliate'] else 'não confirmado'}")
     print(f"Produto       : {info['nome'] or '—'}")
     print(f"Preço         : {format_brl(info['preco']) if info['preco'] is not None else 'Não exposto no HTML (informar manualmente)'}")
+    if info.get("preco_pix") is not None:
+        print(f"Preço no Pix  : {format_brl(info['preco_pix'])}")
+    if info.get("frete_info"):
+        print(f"Observação    : {info['frete_info']}")
     print(f"SKU / ID      : {info['sku_ou_id'] or '—'}")
     print(f"Imagem        : {info['imagem_url'] or '—'}")
     if info["erro"]:
@@ -269,7 +274,7 @@ def cmd_add_from_links(args: argparse.Namespace) -> int:
                 "marketplace": meta["marketplace"] or marketplace,
                 "link": link,
                 "preco": price,
-                "frete": frete,
+                "frete": frete or meta.get("frete_info"),
                 "cupom": cupom,
             }
         )
@@ -499,6 +504,17 @@ def cmd_check_shopee(_: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_check_gemini(_: argparse.Namespace) -> int:
+    try:
+        res = check_gemini_api()
+    except Exception as exc:
+        print(f"[ERRO] {exc}")
+        print("Configure GEMINI_API_KEY no arquivo .env para ativar a validação por IA.")
+        return 1
+    print(f"[OK] Gemini API conectada! (modelo={res['model']} | resposta={res['reply']})")
+    return 0
+
+
 def cmd_shopee_search(args: argparse.Namespace) -> int:
     try:
         items = search_shopee_offers(args.keyword, limit=args.limit)
@@ -716,6 +732,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Valida App ID e App Secret da Shopee Affiliate Open API",
     )
     p_chk_sh.set_defaults(func=cmd_check_shopee)
+
+    p_chk_gm = sub.add_parser(
+        "check-gemini",
+        help="Valida a GEMINI_API_KEY para correspondência inteligente de produtos",
+    )
+    p_chk_gm.set_defaults(func=cmd_check_gemini)
 
     p_sh_search = sub.add_parser(
         "shopee-search",

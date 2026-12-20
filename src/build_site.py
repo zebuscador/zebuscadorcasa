@@ -17,15 +17,19 @@ def build_site_data(
 ) -> tuple[Path, Path, int]:
     """Gera ofertas.json e ofertas.js para o site estático funcionar via HTTP ou file://."""
     init_db(db_path)
-    comparativos = listar_comparativos(db_path=db_path)
+    comparativos = [c for c in listar_comparativos(db_path=db_path) if c.get("ofertas")]
 
     cupons_sanitizados: list[dict[str, Any]] = []
-    for c in listar_cupons(apenas_ativos=True, db_path=db_path):
+    for c in listar_cupons(
+        apenas_ativos=True,
+        apenas_com_link=True,
+        ocultar_expirados=True,
+        db_path=db_path,
+    ):
         c_copy = dict(c)
-        if c_copy.get("link"):
-            ok, _ = classify_affiliate_link(c_copy["link"], c_copy.get("marketplace"))
-            if not ok:
-                c_copy["link"] = None
+        ok, _ = classify_affiliate_link(c_copy.get("link"), c_copy.get("marketplace"))
+        if not ok:
+            continue
         if str(c_copy.get("observacoes") or "").startswith("LINK_ORIGEM:"):
             c_copy["observacoes"] = None
         cupons_sanitizados.append(c_copy)

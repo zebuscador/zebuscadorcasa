@@ -35,11 +35,22 @@ def _build_inline_keyboard(comp: dict[str, Any]) -> dict[str, Any] | None:
         if not link.startswith(("http://", "https://")):
             continue
         mkt = oferta["marketplace"]
-        preco_txt = format_brl(oferta["preco"])
+        preco_val = (
+            oferta["preco_final"]
+            if oferta.get("preco_final") is not None
+            else oferta["preco"]
+        )
+        preco_txt = format_brl(preco_val)
+        ci = oferta.get("cupom_info")
+        cup_tag = (
+            f" (c/ cupom {ci['codigo']})"
+            if isinstance(ci, dict) and ci.get("aplicavel") and float(preco_val) < float(oferta["preco"])
+            else ""
+        )
         if idx == 0:
-            rows.append([{"text": f"🥇 {mkt} — {preco_txt}", "url": link}])
+            rows.append([{"text": f"🥇 {mkt} — {preco_txt}{cup_tag}", "url": link}])
         else:
-            secondary_row.append({"text": f"{mkt} • {preco_txt}", "url": link})
+            secondary_row.append({"text": f"{mkt} • {preco_txt}{cup_tag}", "url": link})
             if len(secondary_row) == 2:
                 rows.append(secondary_row)
                 secondary_row = []
@@ -160,10 +171,8 @@ def publish_to_telegram(
     telegram_file = prod_dir / "telegram.txt"
     photo_file = prod_dir / "card_telegram.png"
 
-    if not telegram_file.exists():
-        generate_content_for_product(comp, output_dir=output_dir)
-    if not photo_file.exists():
-        generate_cards_for_product(comp, output_dir=output_dir)
+    generate_content_for_product(comp, output_dir=output_dir)
+    generate_cards_for_product(comp, output_dir=output_dir)
     if not photo_file.exists():
         photo_file = prod_dir / "card_feed.png"
 

@@ -73,7 +73,9 @@ def calcular_score_comparativo(comp: dict[str, Any]) -> dict[str, Any]:
         if melhor.get("cupom"):
             pts_atrat += 5
             motivos.append(f"Cupom ativo ({melhor['cupom']}) -> +5 pts")
-        melhor_preco = float(melhor["preco"])
+        melhor_preco = float(
+            melhor["preco_final"] if melhor.get("preco_final") is not None else melhor["preco"]
+        )
         if 50 <= melhor_preco <= 450:
             pts_atrat += 5
             motivos.append("Ticket ideal de conversão (R$ 50–450) -> +5 pts")

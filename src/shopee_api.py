@@ -372,6 +372,13 @@ _NOISE_WORDS = {
     "220v",
     "bivolt",
     "kw",
+    "cinza",
+    "prata",
+    "azul",
+    "amarelo",
+    "amarela",
+    "rosa",
+    "bege",
 }
 
 
@@ -426,9 +433,24 @@ def _strip_compound_units(norm_text: str) -> str:
 def _is_model_sku(tok: str) -> bool:
     if _SPEC_TOKEN_RE.match(tok):
         return False
+    if re.fullmatch(r"\d+em\d+", tok) or re.fullmatch(r"\d+[a-z]", tok):
+        return False
+    if re.fullmatch(r"[a-z]\d", tok):
+        return True
     has_alpha = bool(re.search(r"[a-z]", tok))
     has_digit = bool(re.search(r"\d", tok))
     return bool(has_alpha and has_digit and (len(tok) >= 3 or "-" in tok))
+
+
+def _sku_matches_title(sku_compact: str, t_norm: str) -> bool:
+    if len(sku_compact) <= 3:
+        return bool(
+            re.search(
+                rf"(?<![a-z0-9]){re.escape(sku_compact)}(?![a-z0-9])",
+                t_norm,
+            )
+        )
+    return sku_compact in t_norm.replace("-", "").replace(" ", "")
 
 
 def _extract_model_skus(norm_text: str) -> list[tuple[str, str]]:
@@ -463,21 +485,44 @@ def _extract_model_skus(norm_text: str) -> list[tuple[str, str]]:
 
 
 def _build_shopee_search_queries(product_name: str) -> list[str]:
-    norm = _norm(product_name)
+    norm_full = _norm(product_name)
+    main_title = re.split(r"\s+[|\-]\s+", product_name.strip(), maxsplit=1)[0].strip()
+    norm = _norm(main_title) if len(main_title) >= 8 else norm_full
     cleaned = _strip_compound_units(norm)
     raw_tokens = re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)*", cleaned)
-    skus = _extract_model_skus(norm)
+    skus = _extract_model_skus(norm) or _extract_model_skus(norm_full)
     sku_compacts = {c for _, c in skus}
 
+    sku_display = skus[0][0] if skus else None
+    sku_compact = skus[0][1] if skus else None
+    sku_idx: int | None = None
+    if sku_display:
+        sku_parts = sku_display.split()
+        for i in range(len(raw_tokens)):
+            if len(sku_parts) == 2 and i + 1 < len(raw_tokens):
+                if raw_tokens[i] == sku_parts[0] and raw_tokens[i + 1] == sku_parts[1]:
+                    sku_idx = i
+                    break
+            elif raw_tokens[i].replace("-", "") == sku_compact:
+                sku_idx = i
+                break
+
     brands: list[str] = []
+    brand_idx: int | None = None
     core_words: list[str] = []
 
-    for tok in raw_tokens:
-        if _SPEC_TOKEN_RE.match(tok) or tok.replace("-", "") in sku_compacts:
+    for i, tok in enumerate(raw_tokens):
+        if (
+            _SPEC_TOKEN_RE.match(tok)
+            or tok.replace("-", "") in sku_compacts
+            or re.fullmatch(r"\d+em\d+", tok)
+        ):
             continue
         if tok in _COMPETING_BRANDS:
             if tok not in brands:
                 brands.append(tok)
+                if brand_idx is None:
+                    brand_idx = i
             if tok not in core_words:
                 core_words.append(tok)
             continue
@@ -489,25 +534,58 @@ def _build_shopee_search_queries(product_name: str) -> list[str]:
 
     brand = brands[0] if brands else None
     product_type = next((w for w in core_words if w != brand), None)
-    sku_display = skus[0][0] if skus else None
+
+    line_words: list[str] = []
+    if brand_idx is not None:
+        end_idx = sku_idx if (sku_idx is not None and sku_idx > brand_idx) else len(raw_tokens)
+        for tok in raw_tokens[brand_idx + 1 : end_idx]:
+            if (
+                _SPEC_TOKEN_RE.match(tok)
+                or tok.replace("-", "") in sku_compacts
+                or tok in _NOISE_WORDS
+                or tok in _COMPETING_BRANDS
+                or re.fullmatch(r"\d+(?:\.\d+)?", tok)
+                or re.fullmatch(r"\d+em\d+", tok)
+            ):
+                continue
+            if len(tok) >= 2 and tok not in line_words:
+                line_words.append(tok)
+                if len(line_words) >= 2:
+                    break
 
     queries: list[str] = []
-    if brand and sku_display:
-        queries.append(f"{brand} {sku_display}")
-        if product_type:
-            queries.append(f"{product_type} {brand} {sku_display}")
+    if brand and sku_display and sku_compact:
+        if len(sku_compact) <= 3:
+            if line_words:
+                queries.append(f"{brand} {' '.join(line_words)} {sku_display}")
+            queries.append(f"{brand} {sku_display}")
+            if product_type:
+                queries.append(f"{product_type} {brand} {sku_display}")
+        else:
+            queries.append(f"{brand} {sku_display}")
+            if line_words:
+                queries.append(f"{brand} {' '.join(line_words)} {sku_display}")
+            elif product_type:
+                queries.append(f"{product_type} {brand} {sku_display}")
+            if product_type:
+                queries.append(f"{product_type} {brand}")
     elif sku_display:
-        queries.append(f"{' '.join(core_words[:3])} {sku_display}".strip())
-
-    if brand and product_type:
-        queries.append(f"{product_type} {brand}")
+        queries.append(f"{' '.join(core_words[:2])} {sku_display}".strip())
+    elif brand:
+        if line_words:
+            queries.append(f"{brand} {' '.join(line_words)}")
+        if product_type:
+            queries.append(f"{product_type} {brand}")
 
     if core_words:
-        queries.append(" ".join(core_words[:4]))
+        queries.append(" ".join(core_words[:3]))
 
     unique: list[str] = []
     for q in queries:
-        q_clean = q.strip()
+        words = q.strip().split()[:4]
+        while len(words) > 2 and len(" ".join(words)) > 36:
+            words.pop()
+        q_clean = " ".join(words)
         if q_clean and q_clean not in unique:
             unique.append(q_clean)
     return unique[:3]
@@ -517,6 +595,9 @@ def find_matching_shopee_offers_detailed(
     product_name: str,
     reference_price: float | None = None,
     limit: int = 3,
+    reference_image_url: str | None = None,
+    reference_category: str | None = None,
+    use_ai: bool = True,
 ) -> dict[str, Any]:
     """Busca ofertas correspondentes na Shopee API retornando matches e diagnóstico."""
     result: dict[str, Any] = {
@@ -528,8 +609,15 @@ def find_matching_shopee_offers_detailed(
             "faixa_preco": 0,
             "marca_diferente": 0,
             "baixa_similaridade": 0,
+            "ia_diferente": 0,
         },
         "errors": [],
+        "ai_used": False,
+        "ai_model": None,
+        "ai_rejected": 0,
+        "ai_images_used": 0,
+        "ai_error": None,
+        "ai_summary": None,
     }
     if not is_shopee_api_configured() or not product_name.strip():
         return result
@@ -565,8 +653,8 @@ def find_matching_shopee_offers_detailed(
             iid = item.get("item_id") or item.get("nome")
             if iid and iid not in candidates_by_id:
                 candidates_by_id[iid] = item
-                t_cmp = _norm(item.get("nome") or "").replace("-", "").replace(" ", "")
-                if ref_skus and any(sku in t_cmp for sku in ref_skus):
+                item_norm = _norm(item.get("nome") or "")
+                if ref_skus and any(_sku_matches_title(sku, item_norm) for sku in ref_skus):
                     found_sku_in_batch = True
         if found_sku_in_batch:
             break
@@ -603,8 +691,7 @@ def find_matching_shopee_offers_detailed(
                 result["filtered_out"]["marca_diferente"] += 1
                 continue
 
-        t_compact = t_norm.replace("-", "").replace(" ", "")
-        sku_score = 60.0 if any(sku in t_compact for sku in ref_skus) else 0.0
+        sku_score = 60.0 if any(_sku_matches_title(sku, t_norm) for sku in ref_skus) else 0.0
 
         overlap = sum(1 for tok in ref_tokens if tok in t_words)
         overlap_ratio = overlap / max(1, len(ref_tokens))
@@ -629,7 +716,35 @@ def find_matching_shopee_offers_detailed(
         scored.append((total_score, item_copy))
 
     scored.sort(key=lambda pair: (-pair[0], float(pair[1]["preco_min"])))
-    result["matches"] = [pair[1] for pair in scored[:limit]]
+    procedural_matches = [pair[1] for pair in scored]
+
+    if use_ai and procedural_matches:
+        from src.ai_matcher import is_gemini_configured, verify_shopee_candidates_with_ai
+
+        if is_gemini_configured():
+            pool = procedural_matches[:8]
+            try:
+                ai_res = verify_shopee_candidates_with_ai(
+                    reference_name=product_name,
+                    candidates=pool,
+                    reference_price=reference_price,
+                    reference_image_url=reference_image_url,
+                    reference_category=reference_category,
+                )
+                result["ai_used"] = True
+                result["ai_model"] = ai_res.get("model")
+                result["ai_images_used"] = int(ai_res.get("images_used") or 0)
+                result["ai_summary"] = ai_res.get("reference_summary")
+                approved = ai_res.get("matches") or []
+                rejected_n = len(pool) - len(approved)
+                result["ai_rejected"] = rejected_n
+                result["filtered_out"]["ia_diferente"] = rejected_n
+                result["matches"] = approved[:limit]
+                return result
+            except Exception as exc:
+                result["ai_error"] = f"{type(exc).__name__}: {str(exc)[:140]}"
+
+    result["matches"] = procedural_matches[:limit]
     return result
 
 

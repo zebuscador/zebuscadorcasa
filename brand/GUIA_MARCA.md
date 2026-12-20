@@ -48,9 +48,11 @@
 ### Próximos passos (organizado para continuar em novo chat)
 1. Adicionar `https://zebuscador.github.io/zebuscadorcasa/` na bio do Instagram `@zebuscadorcasa` (junto com `https://t.me/zebuscadorcasa`).
 2. Cadastrar ~10 comparativos reais (ML + Shopee/Magalu) pelo `@zebuscadorcasabot`, publicar no canal e sincronizar o site com `/subir_site` (ou `.venv\Scripts\python.exe -m src.cli run-cycle --push`) para solicitar aprovação na **Amazon Associados** (Etapa 2).
-3. **Backlog de melhoria:** implementar cálculo automático de **"preço final já com o cupom aplicado"** nos cards PNG, mensagens do Telegram e site comparador.
-4. *(Opcional)* Ativar agendamento diário no Windows (`scripts/instalar_agendamento.ps1`).
-5. *(Opcional)* Ajustar layout/exibição da seção **"Lojas e campanhas em oferta"** no site conforme resultados dos primeiros testes reais.
+3. **Concluído:** cálculo automático de preço estimado com cupom aplicado, vínculo produto ↔ cupom, expiração automática e exibição das imagens dos produtos nos cards do site.
+4. **Backlog futuro (após consolidar o catálogo):** garimpar promoções, campanhas de categoria (`shopeeOfferV2`) e lojas com comissão turbinada (`shopOfferV2`) direto pela Shopee Affiliate Open API — já que a Shopee não oferece cupons exclusivos para afiliados, buscar diretamente via API substitui a dependência dos canais manuais.
+5. **Backlog de conformidade ([docs/IDENTIFICACAO_CONTEUDO_PUBLICITARIO.md](docs/IDENTIFICACAO_CONTEUDO_PUBLICITARIO.md)):** revisar legendas e textos automáticos para posicionar a identificação publicitária (`#publi` / link de afiliado) logo no início das publicações (CONAR / CDC Art. 36).
+6. *(Opcional)* Ativar agendamento diário no Windows (`scripts/instalar_agendamento.ps1`).
+7. *(Opcional)* Ajustar layout/exibição da seção **"Lojas e campanhas em oferta"** no site conforme resultados dos primeiros testes reais.
 
 ---
 
@@ -93,6 +95,7 @@ Bem-vindo(a) ao Zé Buscador Casa! 🏠🔎
 
 Aqui não tem metralhadora de link aleatório:
 ✅ Comparamos o mesmo produto nas maiores lojas do Brasil
+✅ Comparativo pelo preço cheio — ao abrir a loja, ainda podem entrar descontos pela forma de pagamento e cupons!
 ✅ Monitoramos o histórico real de preços antes de postar
 ✅ Avisamos quando aparece cupom ou mínima histórica
 

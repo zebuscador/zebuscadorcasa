@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date, timedelta
 from typing import Any
 
 from src.link_extractor import detect_marketplace, parse_brl_price
@@ -45,7 +46,22 @@ def detect_marketplace_from_text(text: str, origem: str | None = None) -> str:
             return by_url
 
     combined = f"{origem or ''}\n{text}".lower()
-    if any(k in combined for k in ("mercado livre", "mercadolivre", "meli.la", "meli ", "meligarante", "chegueiml")):
+    if any(
+        k in combined
+        for k in (
+            "mercado livre",
+            "mercadolivre",
+            "meli.la",
+            "meli ",
+            "meli+",
+            "meligarante",
+            "meliacha",
+            "melimais",
+            "chegueiml",
+            "mercadopago",
+            "mercado pago",
+        )
+    ):
         return "Mercado Livre"
     if any(k in combined for k in ("shopee", "s.shopee", "shope.ee")):
         return "Shopee"
@@ -71,17 +87,6 @@ def _is_valid_coupon_code(token: str, explicit_marker: bool = False) -> bool:
 
 def _extract_code_from_line(line: str) -> str | None:
     """Extrai possível código de cupom no início/corpo de uma linha."""
-    # Padrão explícito: "Cupom: CODIGO10" ou "Código: CODIGO10"
-    m_exp = re.search(
-        r"(?:cupom|c[oó]digo|use(?:\s+o)?\s+cupom)\s*[:\-–—]?\s*([A-Z0-9][A-Z0-9_-]{3,23})\b",
-        line,
-        re.IGNORECASE,
-    )
-    if m_exp:
-        cand = m_exp.group(1).upper()
-        if _is_valid_coupon_code(cand, explicit_marker=True):
-            return cand
-
     # Padrão canal ML / Telegram: "🎟️ MELIGARANTE35 👉 35% OFF" ou "CODIGO10 - 20% OFF"
     cleaned = re.sub(r"https?://\S+", "", line)
     m_lead = re.search(
@@ -93,12 +98,78 @@ def _extract_code_from_line(line: str) -> str | None:
         if _is_valid_coupon_code(cand, explicit_marker=True):
             return cand
 
+    # Padrão explícito: "Cupom: CODIGO10" ou "Código: CODIGO10"
+    m_exp = re.search(
+        r"\b(?:cupom|c[oó]digo|use(?:\s+o)?\s+cupom)(?:\s*[:\-–—]\s*|\s+)([A-Z0-9][A-Z0-9_-]{3,23})\b",
+        line,
+        re.IGNORECASE,
+    )
+    if m_exp:
+        cand = m_exp.group(1).upper()
+        if _is_valid_coupon_code(cand, explicit_marker=True):
+            return cand
+
     # Linha com código em caixa alta acompanhado de "% OFF" ou "R$ ... OFF"
     if re.search(r"(?:\d+\s*%\s*OFF|R\$\s*[\d.,]+\s*OFF)", cleaned, re.IGNORECASE):
         for tok in re.findall(r"\b([A-Z0-9]{4,24})\b", cleaned):
             if _is_valid_coupon_code(tok, explicit_marker=False):
                 return tok
 
+    return None
+
+
+def parse_coupon_expiration_date(
+    validade: str | None, ref_date: date | None = None
+) -> str | None:
+    """Converte texto de validade (ex.: '01/01', 'somente hoje') para ISO YYYY-MM-DD."""
+    if not validade:
+        return None
+    today = ref_date or date.today()
+    low = validade.strip().lower()
+    if "hoje" in low:
+        return today.isoformat()
+
+    m = re.search(r"(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?", validade)
+    if not m:
+        return None
+    day = int(m.group(1))
+    month = int(m.group(2))
+    raw_year = m.group(3)
+    try:
+        if raw_year:
+            year = int(raw_year)
+            if year < 100:
+                year += 2000
+            return date(year, month, day).isoformat()
+        cand = date(today.year, month, day)
+        if (today - cand).days > 15:
+            cand = date(today.year + 1, month, day)
+        return cand.isoformat()
+    except ValueError:
+        return None
+
+
+def _extract_footnote_validity(
+    text: str, ref_date: date | None = None
+) -> str | None:
+    today = ref_date or date.today()
+    for raw_ln in text.splitlines():
+        ln = raw_ln.strip()
+        if not ln.startswith("*"):
+            continue
+        m_val = re.search(
+            r"v[aá]lidos?\s+at[eé]\s+(\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?)",
+            ln,
+            re.IGNORECASE,
+        )
+        if m_val:
+            return m_val.group(1).replace(".", "/")
+        if re.search(
+            r"v[aá]lidos?\s+(?:somente|apenas|s[oó])\s+hoje\b",
+            ln,
+            re.IGNORECASE,
+        ):
+            return f"somente hoje ({today:%d/%m})"
     return None
 
 
@@ -130,11 +201,17 @@ def _split_coupon_blocks(text: str) -> list[str]:
     return ["\n".join(b) for b in blocks if b]
 
 
-def parse_forwarded_coupons(text: str, origem: str | None = None) -> list[dict[str, Any]]:
+def parse_forwarded_coupons(
+    text: str,
+    origem: str | None = None,
+    ref_date: date | None = None,
+) -> list[dict[str, Any]]:
     """Extrai lista estruturada de cupons a partir de mensagens de Telegram/WhatsApp."""
     if not text or not text.strip():
         return []
 
+    today = ref_date or date.today()
+    footnote_val = _extract_footnote_validity(text, ref_date=today)
     default_mkt = detect_marketplace_from_text(text, origem=origem)
     blocks = _split_coupon_blocks(text)
     results: list[dict[str, Any]] = []
@@ -154,7 +231,12 @@ def parse_forwarded_coupons(text: str, origem: str | None = None) -> list[dict[s
             block,
             re.IGNORECASE,
         )
-        desconto_texto = re.sub(r"\s+", " ", m_desc.group(1)).strip() if m_desc else None
+        has_star = bool(m_desc and m_desc.group(1).rstrip().endswith("*"))
+        desconto_texto = (
+            re.sub(r"\s+", " ", m_desc.group(1)).strip().rstrip("*").strip()
+            if m_desc
+            else None
+        )
 
         m_min = re.search(
             r"(?:compra\s*m[ií]n\.?|m[ií]nimo(?:\s+de)?)\s*[:\-]?\s*(R\$\s*[\d.,]+)",
@@ -171,11 +253,35 @@ def parse_forwarded_coupons(text: str, origem: str | None = None) -> list[dict[s
         desconto_maximo = re.sub(r"\s+", "", m_max.group(1)) if m_max else None
 
         m_val = re.search(
-            r"v[aá]lido\s+at[eé]\s+(\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?)",
+            r"v[aá]lidos?\s+at[eé]\s+(\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?)",
             block,
             re.IGNORECASE,
         )
-        validade = m_val.group(1) if m_val else None
+        m_today = re.search(
+            r"v[aá]lidos?\s+(?:somente|apenas|s[oó])\s+hoje\b",
+            block,
+            re.IGNORECASE,
+        )
+        if m_val:
+            validade = m_val.group(1).replace(".", "/")
+        elif m_today:
+            validade = f"somente hoje ({today:%d/%m})"
+        elif has_star and footnote_val:
+            validade = footnote_val
+        else:
+            validade = None
+
+        expira_em = parse_coupon_expiration_date(validade, ref_date=today)
+
+        block_low = block.lower()
+        restrictions: list[str] = []
+        if "meli+" in block_low:
+            restrictions.append("Assinantes Meli+")
+        if "primeira compra" in block_low:
+            restrictions.append("Primeira compra")
+        if re.search(r"(?:somente|apenas|exclusivo)\s+no\s+app\b", block_low):
+            restrictions.append("Somente no app")
+        titulo = " • ".join(restrictions) if restrictions else None
 
         m_url = re.search(r"https?://\S+", block)
         link = m_url.group(0).rstrip(".,;)>]") if m_url else None
@@ -193,10 +299,12 @@ def parse_forwarded_coupons(text: str, origem: str | None = None) -> list[dict[s
             {
                 "marketplace": mkt,
                 "codigo": codigo,
+                "titulo": titulo,
                 "desconto_texto": desconto_texto,
                 "compra_minima": compra_minima,
                 "desconto_maximo": desconto_maximo,
                 "validade": validade,
+                "expira_em": expira_em,
                 "link": link,
                 "origem": origem or "Telegram/WhatsApp",
             }
@@ -230,12 +338,18 @@ def parse_quick_offer_message(text: str) -> dict[str, Any]:
         "marca": None,
         "destaque": None,
         "notas": None,
+        "imagem_url": None,
         "ofertas": [],
     }
 
     for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line:
+            continue
+
+        m_img = re.match(r"^(?:imagem|foto)\s*:\s*(https?://\S+)\s*$", line, re.IGNORECASE)
+        if m_img:
+            parsed["imagem_url"] = m_img.group(1).rstrip(".,;)>]")
             continue
 
         m_field = re.match(
@@ -589,3 +703,63 @@ def parse_campaign_edit_payload(text: str) -> dict[str, Any]:
         result["descricao"] = "\n".join(multiline_desc)
 
     return result
+
+
+def calculate_coupon_discount(
+    preco_base: float, cupom: dict[str, Any]
+) -> dict[str, Any]:
+    """Calcula o desconto estimado de um cupom respeitando compra mínima e teto máximo."""
+    base = round(float(preco_base or 0.0), 2)
+    if base <= 0:
+        return {
+            "aplicavel": False,
+            "desconto_reais": 0.0,
+            "preco_com_cupom": 0.0,
+            "motivo_nao_aplicavel": "Preço inválido",
+        }
+
+    desconto_texto = str(cupom.get("desconto_texto") or "").strip()
+    min_raw = cupom.get("compra_minima")
+    max_raw = cupom.get("desconto_maximo")
+    compra_minima = parse_brl_price(str(min_raw)) if min_raw else None
+    desconto_maximo = parse_brl_price(str(max_raw)) if max_raw else None
+
+    if compra_minima is not None and compra_minima > 0 and base + 1e-9 < compra_minima:
+        return {
+            "aplicavel": False,
+            "desconto_reais": 0.0,
+            "preco_com_cupom": base,
+            "motivo_nao_aplicavel": f"Válido para compras a partir de {min_raw}",
+        }
+
+    raw_desc = 0.0
+    m_pct = re.search(r"(\d+(?:[.,]\d+)?)\s*%", desconto_texto)
+    if m_pct:
+        pct = float(m_pct.group(1).replace(",", "."))
+        raw_desc = round(base * (pct / 100.0), 2)
+    else:
+        m_fix = re.search(r"R\$\s*([\d.,]+)", desconto_texto, re.IGNORECASE)
+        if m_fix:
+            fixed_val = parse_brl_price(m_fix.group(1))
+            if fixed_val and fixed_val > 0:
+                raw_desc = round(fixed_val, 2)
+
+    if raw_desc <= 0:
+        return {
+            "aplicavel": False,
+            "desconto_reais": 0.0,
+            "preco_com_cupom": base,
+            "motivo_nao_aplicavel": "Regra de desconto não numérica",
+        }
+
+    if desconto_maximo is not None and desconto_maximo > 0:
+        raw_desc = min(raw_desc, float(desconto_maximo))
+
+    desconto_reais = round(min(raw_desc, max(0.0, base - 0.01)), 2)
+    preco_com_cupom = round(max(0.01, base - desconto_reais), 2)
+    return {
+        "aplicavel": desconto_reais > 0,
+        "desconto_reais": desconto_reais,
+        "preco_com_cupom": preco_com_cupom,
+        "motivo_nao_aplicavel": None if desconto_reais > 0 else "Sem desconto aplicável",
+    }

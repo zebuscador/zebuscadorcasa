@@ -15,9 +15,18 @@ import requests
 
 from src.build_site import build_site_data
 from src.card_gen import generate_cards_for_product
-from src.config import BRAND_HANDLE, BRAND_NAME, DB_PATH, OUTPUT_DIR, SITE_DATA_DIR, load_env
+from src.config import (
+    BRAND_HANDLE,
+    BRAND_NAME,
+    DB_PATH,
+    OUTPUT_DIR,
+    SITE_DATA_DIR,
+    get_site_url,
+    load_env,
+)
 from src.content_gen import format_brl, generate_content_for_product
 from src.coupon_parser import (
+    calculate_coupon_discount,
     parse_campaign_edit_payload,
     parse_forwarded_campaign_message,
     parse_forwarded_coupons,
@@ -26,10 +35,14 @@ from src.coupon_parser import (
 )
 from src.db import (
     atualizar_campanha,
+    atualizar_cupom_oferta,
+    atualizar_cupom_por_id,
+    atualizar_imagem_produto,
     atualizar_link_cupom,
     criar_campanha,
     desativar_campanha_por_id,
     desativar_cupom_por_id,
+    desativar_oferta_por_id,
     desativar_todas_campanhas,
     desativar_todos_cupons,
     get_bot_state,
@@ -37,7 +50,10 @@ from src.db import (
     listar_campanhas,
     listar_comparativos,
     listar_cupons,
+    listar_produtos_com_cupom,
     obter_campanha,
+    obter_cupom,
+    obter_cupom_por_codigo,
     registrar_oferta,
     remover_produto,
     set_bot_state,
@@ -190,6 +206,15 @@ def _extract_forward_origin(msg: dict[str, Any]) -> str | None:
     return None
 
 
+def _format_coupon_validity_label(validade: str | None) -> str | None:
+    if not validade:
+        return None
+    val = str(validade).strip()
+    if re.match(r"^(?:somente|apenas|s[oó]|hoje)\b", val, re.IGNORECASE):
+        return f"Válido {val}"
+    return f"Válido até {val}"
+
+
 def _format_coupons_digest(
     cupons: list[dict[str, Any]], filtro_loja: str | None = None
 ) -> str:
@@ -205,28 +230,379 @@ def _format_coupons_digest(
         cod = html.escape(cupom["codigo"])
         desc = f" 👉 <b>{html.escape(cupom['desconto_texto'])}</b>" if cupom.get("desconto_texto") else ""
         lines.append(f"🏷 <b>{mkt}</b> | <code>{cod}</code>{desc}")
+        if cupom.get("titulo"):
+            lines.append(f"📌 {html.escape(str(cupom['titulo']))}")
 
         regras: list[str] = []
         if cupom.get("compra_minima"):
             regras.append(f"Mín.: {html.escape(cupom['compra_minima'])}")
         if cupom.get("desconto_maximo"):
             regras.append(f"Máx.: {html.escape(cupom['desconto_maximo'])}")
-        if cupom.get("validade"):
-            regras.append(f"Até {html.escape(cupom['validade'])}")
+        val_lbl = _format_coupon_validity_label(cupom.get("validade"))
+        if val_lbl:
+            regras.append(html.escape(val_lbl))
         if regras:
             lines.append(" • ".join(regras))
         if cupom.get("link"):
             is_aff, _ = classify_affiliate_link(cupom["link"], cupom.get("marketplace"))
             if is_aff:
                 href = html.escape(cupom["link"], quote=True)
-                lines.append(f'🔗 <a href="{href}">Ativar cupom ({mkt})</a>')
+                lines.append(f'🔗 <a href="{href}">Ver produtos elegíveis ({mkt})</a>')
         lines.append("")
 
     lines.append(
+        "💡 Copie o código acima e cole na área de cupons do carrinho antes de finalizar para garantir o desconto!"
+    )
+    lines.append(
         f"<i>{html.escape(BRAND_NAME)} ({html.escape(BRAND_HANDLE)}) • "
-        "Regras e estoque sujeitos à loja.</i>"
+        "Regras, lista elegível e estoque sujeitos à loja.</i>"
     )
     return "\n".join(lines)
+
+
+def _format_single_coupon_post(
+    cupom: dict[str, Any]
+) -> tuple[str, dict[str, Any] | None]:
+    mkt = html.escape(str(cupom.get("marketplace") or "Loja"))
+    cod = html.escape(str(cupom["codigo"]))
+    desc = (
+        f" — <b>{html.escape(str(cupom['desconto_texto']))}</b>"
+        if cupom.get("desconto_texto")
+        else ""
+    )
+    lines = [f"🎟 <b>Cupom {mkt}</b>{desc}"]
+    if cupom.get("titulo"):
+        lines.append(f"🏷 <b>{html.escape(str(cupom['titulo']))}</b>")
+    lines.append(f"🔑 Cupom: <code>{cod}</code>")
+
+    regras: list[str] = []
+    if cupom.get("compra_minima"):
+        regras.append(f"Mín.: {html.escape(str(cupom['compra_minima']))}")
+    if cupom.get("desconto_maximo"):
+        regras.append(f"Máx.: {html.escape(str(cupom['desconto_maximo']))}")
+    val_lbl = _format_coupon_validity_label(cupom.get("validade"))
+    if val_lbl:
+        regras.append(html.escape(val_lbl))
+    if regras:
+        lines.append("📌 " + " • ".join(regras))
+    else:
+        lines.append("📌 Aplicável na lista de produtos elegíveis.")
+
+    lines.append(
+        "💡 Copie o código acima e cole na área de cupons do carrinho antes de finalizar para garantir o desconto!"
+    )
+
+    keyboard: dict[str, Any] | None = None
+    link = str(cupom.get("link") or "").strip()
+    is_aff, _ = classify_affiliate_link(link, cupom.get("marketplace"))
+    if link and is_aff:
+        href = html.escape(link, quote=True)
+        lines.append("")
+        lines.append(f'🔗 <a href="{href}">Ver produtos elegíveis ({mkt})</a>')
+        keyboard = {
+            "inline_keyboard": [
+                [{"text": f"🛍 Ver produtos elegíveis ({cupom['marketplace']})", "url": link}]
+            ]
+        }
+
+    lines.append("")
+    lines.append(
+        f"<i>{html.escape(BRAND_NAME)} ({html.escape(BRAND_HANDLE)}) • "
+        "Regras, lista elegível e estoque sujeitos à loja.</i>"
+    )
+    return "\n".join(lines), keyboard
+
+
+def _send_single_coupon_preview(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    cupom: dict[str, Any],
+) -> None:
+    cid = int(cupom["id"])
+    body, _ = _format_single_coupon_post(cupom)
+    keyboard = {
+        "inline_keyboard": [
+            [
+                {
+                    "text": f"🚀 Publicar este cupom no {BRAND_HANDLE}",
+                    "callback_data": f"pub_c:{cid}",
+                }
+            ],
+            [
+                {"text": "✏️ Editar rótulo", "callback_data": f"ed_c:{cid}"},
+                {"text": "🗑 Desativar", "callback_data": f"del_c:{cid}"},
+            ],
+        ]
+    }
+    client.send_text(
+        admin_chat_id,
+        body
+        + "\n\n🌐 <i>Já salvo no site local (use /subir_site para publicar).</i>",
+        reply_markup=keyboard,
+        disable_preview=True,
+    )
+
+
+def _send_pending_coupons_triage(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    cupons_pendentes: list[dict[str, Any]],
+) -> None:
+    if not cupons_pendentes:
+        client.send_text(admin_chat_id, "Nenhum cupom pendente de triagem no momento.")
+        return
+
+    lines = [
+        f"🔎 <b>Triagem de cupons ({len(cupons_pendentes)} pendente(s)):</b>",
+        "<i>Ocultos do site e do canal até você vincular seu link de afiliado.</i>",
+        "",
+    ]
+    rows: list[list[dict[str, str]]] = []
+    for cp in cupons_pendentes[:12]:
+        cid = int(cp["id"])
+        cod = str(cp["codigo"])
+        mkt = str(cp.get("marketplace") or "Loja")
+        desc = f" — <b>{html.escape(str(cp['desconto_texto']))}</b>" if cp.get("desconto_texto") else ""
+        tit = f" • <i>{html.escape(str(cp['titulo']))}</i>" if cp.get("titulo") else ""
+        lines.append(f"• <code>{html.escape(cod)}</code>{desc}{tit}")
+
+        regras: list[str] = []
+        if cp.get("compra_minima"):
+            regras.append(f"Mín. {html.escape(str(cp['compra_minima']))}")
+        if cp.get("desconto_maximo"):
+            regras.append(f"Máx. {html.escape(str(cp['desconto_maximo']))}")
+        val_lbl = _format_coupon_validity_label(cp.get("validade"))
+        if val_lbl:
+            regras.append(html.escape(val_lbl))
+        if regras:
+            lines.append("  " + " • ".join(regras))
+
+        obs = str(cp.get("observacoes") or "")
+        raw_link = cp.get("raw_link") or (
+            obs.replace("LINK_ORIGEM:", "", 1).strip() if obs.startswith("LINK_ORIGEM:") else ""
+        )
+        if raw_link:
+            href = html.escape(str(raw_link), quote=True)
+            lines.append(f'  🔗 <a href="{href}">Abrir lista no {html.escape(mkt)} (gerar meli.la)</a>')
+        lines.append("")
+
+        rows.append(
+            [
+                {"text": f"🔗 Vincular {cod}"[:32], "callback_data": f"lk_c:{cid}"},
+                {"text": "🗑 Ignorar", "callback_data": f"del_c:{cid}"},
+            ]
+        )
+
+    rows.append([{"text": "❌ Fechar", "callback_data": "cancel:coupon"}])
+    client.send_text(
+        admin_chat_id,
+        "\n".join(lines),
+        reply_markup={"inline_keyboard": rows},
+        disable_preview=True,
+    )
+
+
+def _send_publish_single_coupon_menu(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    db_path: Path,
+) -> None:
+    cupons = listar_cupons(
+        apenas_ativos=True,
+        apenas_com_link=True,
+        ocultar_expirados=True,
+        db_path=db_path,
+    )
+    validos = [
+        c for c in cupons if classify_affiliate_link(c.get("link"), c.get("marketplace"))[0]
+    ]
+    if not validos:
+        client.send_text(
+            admin_chat_id,
+            "Nenhum cupom pronto com link de afiliado ainda. Use /cupons para triar os pendentes.",
+        )
+        return
+    rows: list[list[dict[str, str]]] = []
+    for cp in validos[:15]:
+        desc = f" ({cp['desconto_texto']})" if cp.get("desconto_texto") else ""
+        tit = f" • {cp['titulo']}" if cp.get("titulo") else ""
+        label = f"🎟 {cp['codigo']}{desc}{tit}"[:56]
+        rows.append([{"text": label, "callback_data": f"prev_c:{cp['id']}"}])
+    rows.append([{"text": "❌ Fechar", "callback_data": "cancel:coupon"}])
+    client.send_text(
+        admin_chat_id,
+        "🚀 <b>Escolha o cupom para prévia e publicação individual:</b>",
+        reply_markup={"inline_keyboard": rows},
+    )
+
+
+_TOP_MEDALS = ("🥇", "🥈", "🥉", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣")
+
+
+def _get_top_comparativos(limit: int, db_path: Path) -> list[dict[str, Any]]:
+    comps = [
+        c
+        for c in listar_comparativos(db_path=db_path)
+        if not c["is_exemplo"]
+        and len(c.get("ofertas") or []) >= 2
+        and float(c.get("economia_reais") or 0) > 0
+    ]
+    comps.sort(
+        key=lambda c: (
+            -float(c.get("economia_reais") or 0),
+            -float(c.get("economia_pct") or 0),
+            str(c.get("nome") or ""),
+        )
+    )
+    return comps[: max(1, limit)]
+
+
+def _format_top_digest(
+    top_comps: list[dict[str, Any]], site_url: str
+) -> tuple[str, dict[str, Any]]:
+    k = len(top_comps)
+    lines = [
+        f"🏆 <b>Top {k} maiores diferenças de preço da semana!</b>",
+        "",
+    ]
+    btn_rows: list[list[dict[str, str]]] = []
+
+    for idx, comp in enumerate(top_comps):
+        medal = _TOP_MEDALS[idx] if idx < len(_TOP_MEDALS) else f"{idx + 1}."
+        ofertas = comp.get("ofertas") or []
+        melhor = comp.get("melhor_oferta") or (ofertas[0] if ofertas else None)
+        if not melhor:
+            continue
+
+        nome_raw = str(comp.get("nome") or "")
+        econ = format_brl(comp.get("economia_reais"))
+        pct = float(comp.get("economia_pct") or 0.0)
+
+        lines.append(f"{medal} <b>{html.escape(nome_raw)}</b>")
+        lines.append(f"💰 Economia de <b>{html.escape(econ)} ({pct:.0f}%)</b>")
+
+        eff_best = float(
+            melhor["preco_final"] if melhor.get("preco_final") is not None else melhor["preco"]
+        )
+        ci_best = melhor.get("cupom_info") if isinstance(melhor.get("cupom_info"), dict) else None
+        has_applied_best = bool(ci_best and ci_best.get("aplicavel") and eff_best < float(melhor["preco"]))
+        obs_best = (
+            f" <i>({html.escape(str(melhor['frete_info']))})</i>"
+            if melhor.get("frete_info")
+            else ""
+        )
+        cup_best = (
+            f" • de {html.escape(format_brl(melhor['preco']))} c/ cupom <code>{html.escape(str(melhor['cupom']))}</code>"
+            if has_applied_best
+            else (
+                f" • cupom <code>{html.escape(str(melhor['cupom']))}</code>"
+                if melhor.get("cupom")
+                else ""
+            )
+        )
+        lines.append(
+            f"✅ <b>{html.escape(str(melhor['marketplace']))}:</b> "
+            f"{html.escape(format_brl(eff_best))}{obs_best}{cup_best}"
+        )
+
+        for of in ofertas[1:]:
+            eff_of = float(
+                of["preco_final"] if of.get("preco_final") is not None else of["preco"]
+            )
+            obs_other = (
+                f" <i>({html.escape(str(of['frete_info']))})</i>"
+                if of.get("frete_info")
+                else ""
+            )
+            ci_of = of.get("cupom_info") if isinstance(of.get("cupom_info"), dict) else None
+            cup_of = (
+                f" • c/ cupom <code>{html.escape(str(of['cupom']))}</code>"
+                if ci_of and ci_of.get("aplicavel") and eff_of < float(of["preco"])
+                else ""
+            )
+            lines.append(
+                f"▫️ {html.escape(str(of['marketplace']))}: "
+                f"{html.escape(format_brl(eff_of))}{obs_other}{cup_of}"
+            )
+
+        best_link = str(melhor.get("link_afiliado") or "")
+        is_aff, _ = classify_affiliate_link(best_link, melhor.get("marketplace"))
+        if is_aff:
+            prep = "no" if melhor["marketplace"] == "Mercado Livre" else "na"
+            href = html.escape(best_link, quote=True)
+            lines.append(
+                f'🔗 <a href="{href}">Ver menor preço {prep} {html.escape(str(melhor["marketplace"]))}</a>'
+            )
+            short_name = nome_raw[:28].rstrip() + ("..." if len(nome_raw) > 28 else "")
+            btn_rows.append(
+                [
+                    {
+                        "text": f"{medal} {short_name} — {format_brl(eff_best)}",
+                        "url": best_link,
+                    }
+                ]
+            )
+        lines.append("")
+
+    lines.append(
+        "💡 <b>Comparativo pelo preço cheio</b> — ao abrir a loja, ainda podem entrar "
+        "<b>descontos pela forma de pagamento</b> e <b>cupons</b>!"
+    )
+    if site_url:
+        lines.append(
+            f'🌐 <a href="{html.escape(site_url, quote=True)}">Ver todos os comparativos no site</a>'
+        )
+        btn_rows.append([{"text": "🌐 Ver comparador completo", "url": site_url}])
+    lines.append("")
+    lines.append(
+        f"<i>{html.escape(BRAND_NAME)} ({html.escape(BRAND_HANDLE)}) • "
+        "Links de afiliado. Preços e estoques sujeitos a alteração pelas lojas.</i>"
+    )
+    return "\n".join(lines), {"inline_keyboard": btn_rows}
+
+
+def _send_top_preview(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    limit: int,
+    db_path: Path,
+) -> None:
+    top_comps = _get_top_comparativos(limit, db_path=db_path)
+    if not top_comps:
+        client.send_text(
+            admin_chat_id,
+            "Ainda não há produtos reais com 2+ lojas e diferença de preço para montar o Top.",
+        )
+        return
+
+    digest, _ = _format_top_digest(top_comps, get_site_url())
+    k = len(top_comps)
+    preview_kb = {
+        "inline_keyboard": [
+            [
+                {
+                    "text": f"🚀 Publicar Top {k} no {BRAND_HANDLE}",
+                    "callback_data": f"pub_top:{k}",
+                }
+            ],
+            [
+                {
+                    "text": "🔄 Atualizar preços e regerar",
+                    "callback_data": f"ref_top:{k}",
+                },
+                {
+                    "text": "❌ Cancelar",
+                    "callback_data": "cancel:top",
+                },
+            ],
+        ]
+    }
+    client.send_text(
+        admin_chat_id,
+        digest,
+        reply_markup=preview_kb,
+        disable_preview=True,
+    )
 
 
 def _record_preview_message(
@@ -291,6 +667,34 @@ def _set_active_draft(draft: dict[str, Any] | None, db_path: Path) -> None:
     )
 
 
+def _get_active_edit(db_path: Path) -> str | None:
+    val = (get_bot_state("active_edit", default="", db_path=db_path) or "").strip()
+    return val or None
+
+
+def _set_active_edit(produto_id: str | None, db_path: Path) -> None:
+    set_bot_state("active_edit", produto_id or "", db_path=db_path)
+
+
+def _get_active_coupon_action(db_path: Path) -> dict[str, Any] | None:
+    raw = get_bot_state("active_coupon_action", default="", db_path=db_path) or ""
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, dict) and data.get("cupom_id") else None
+    except ValueError:
+        return None
+
+
+def _set_active_coupon_action(action: dict[str, Any] | None, db_path: Path) -> None:
+    set_bot_state(
+        "active_coupon_action",
+        json.dumps(action) if action is not None else "",
+        db_path=db_path,
+    )
+
+
 def _save_shopee_suggestion(
     produto_id: str,
     items: list[dict[str, Any]],
@@ -329,12 +733,48 @@ def _get_shopee_suggestion(skey: str, db_path: Path) -> dict[str, Any] | None:
     return val if isinstance(val, dict) else None
 
 
+def _has_significant_price_variation(
+    p_min: float | None, p_max: float | None
+) -> bool:
+    """Indica se um anúncio da Shopee possui variações com diferença relevante de preço."""
+    if p_min is None or p_max is None:
+        return False
+    low = float(p_min)
+    high = float(p_max)
+    if low <= 0 or high <= low + 0.01:
+        return False
+    return (high - low) >= 5.0 or high >= low * 1.05
+
+
+def _format_shopee_price_range(p_min: float | None, p_max: float | None) -> str:
+    low = float(p_min or 0)
+    high = float(p_max or 0)
+    if low > 0 and high > low + 0.01:
+        return f"{format_brl(low)} a {format_brl(high)} ⚠️ (variações)"
+    return format_brl(low)
+
+
+def _format_variacoes_manuais_lines(variacoes: list[dict[str, Any]]) -> list[str]:
+    if not variacoes:
+        return []
+    lines = ["", "🎛 <b>Preços manuais de variação preservados:</b>"]
+    for v in variacoes:
+        aviso_faixa = " • ⚠️ <i>fora da faixa — conferir!</i>" if v.get("fora_da_faixa") else ""
+        lines.append(
+            f"• <b>{html.escape(str(v['nome']))}</b> ({html.escape(str(v['marketplace']))}): "
+            f"mantido <b>{format_brl(v['preco_salvo'])}</b> "
+            f"(faixa Shopee {format_brl(v['preco_min'])}–{format_brl(v['preco_max'])}){aviso_faixa}"
+        )
+    return lines
+
+
 def _send_shopee_suggestions_if_missing(
     client: TelegramBotClient,
     admin_chat_id: int,
     produto_id: str,
     draft_mode: bool,
     db_path: Path,
+    allow_replace: bool = False,
 ) -> None:
     if not is_shopee_api_configured():
         return
@@ -343,16 +783,25 @@ def _send_shopee_suggestions_if_missing(
         return
     comp = comps[0]
     ofertas = comp.get("ofertas") or []
-    if any(o.get("marketplace") == "Shopee" for o in ofertas):
+    has_shopee = any(o.get("marketplace") == "Shopee" for o in ofertas)
+    if has_shopee and not allow_replace:
         return
 
-    ref_price = (
-        float(comp["melhor_oferta"]["preco"]) if comp.get("melhor_oferta") else None
-    )
+    non_shopee = [o for o in ofertas if o.get("marketplace") != "Shopee"]
+    if non_shopee:
+        ref_price: float | None = min(float(o["preco"]) for o in non_shopee)
+    else:
+        ref_price = (
+            float(comp["melhor_oferta"]["preco"]) if comp.get("melhor_oferta") else None
+        )
     _log_bot(f"Buscando Shopee para '{comp['nome']}' (ref={ref_price})")
     try:
         info = find_matching_shopee_offers_detailed(
-            comp["nome"], reference_price=ref_price, limit=3
+            comp["nome"],
+            reference_price=ref_price,
+            limit=3,
+            reference_image_url=comp.get("imagem_url"),
+            reference_category=comp.get("categoria"),
         )
     except Exception as exc:
         _log_bot(f"Erro inesperado na busca Shopee: {exc}")
@@ -367,10 +816,16 @@ def _send_shopee_suggestions_if_missing(
     raw_total = int(info.get("raw_total") or 0)
     filtered = info.get("filtered_out") or {}
     errors = info.get("errors") or []
+    ai_used = bool(info.get("ai_used"))
+    ai_model = info.get("ai_model") or ""
+    ai_rejected = int(info.get("ai_rejected") or 0)
+    ai_images = int(info.get("ai_images_used") or 0)
+    ai_error = info.get("ai_error")
 
     _log_bot(
         f"Shopee resultado: queries={queries} | brutos={raw_total} | "
-        f"compativeis={len(matches)} | filtros={filtered} | erros={len(errors)}"
+        f"compativeis={len(matches)} | filtros={filtered} | "
+        f"ai_used={ai_used} | ai_err={ai_error} | erros={len(errors)}"
     )
 
     if not matches:
@@ -384,6 +839,10 @@ def _send_shopee_suggestions_if_missing(
             reasons.append(f"{filtered['marca_diferente']} de outra marca")
         if filtered.get("baixa_similaridade"):
             reasons.append(f"{filtered['baixa_similaridade']} com nome diferente")
+        if filtered.get("ia_diferente"):
+            reasons.append(
+                f"{filtered['ia_diferente']} descartado(s) pela IA (outro modelo/especificação)"
+            )
 
         diag = [
             f"🔎 <b>Busca automática na Shopee para:</b> {html.escape(comp['nome'])}",
@@ -392,6 +851,12 @@ def _send_shopee_suggestions_if_missing(
         ]
         if reasons:
             diag.append("• Descartados: " + ", ".join(reasons))
+        if ai_used:
+            diag.append(
+                f"• 🤖 Validação IA (<code>{html.escape(str(ai_model))}</code>): nenhum anúncio confirmado como o mesmo modelo exato."
+            )
+        if ai_error:
+            diag.append(f"⚠️ Validação IA falhou: {html.escape(str(ai_error))}")
         if errors:
             diag.append("⚠️ Erro na API Shopee: " + html.escape(errors[0]))
         suggested_q = queries[0] if queries else " ".join(comp["nome"].split()[:3])
@@ -402,26 +867,48 @@ def _send_shopee_suggestions_if_missing(
         return
 
     skey = _save_shopee_suggestion(produto_id, matches, draft_mode, db_path)
+    titulo_sug = (
+        f"🔄 <b>Trocar oferta na Shopee para:</b> {html.escape(comp['nome'])}"
+        if has_shopee
+        else f"🛍 <b>Encontrei na Shopee para:</b> {html.escape(comp['nome'])}"
+    )
     lines = [
-        f"🛍 <b>Encontrei na Shopee para:</b> {html.escape(comp['nome'])}",
+        titulo_sug,
         "Confira o modelo exato e adicione com 1 clique:",
         "",
     ]
     rows: list[list[dict[str, str]]] = []
     for idx, it in enumerate(matches):
-        preco_txt = format_brl(it["preco_min"])
+        p_min_it = float(it.get("preco_min") or 0)
+        p_max_it = float(it.get("preco_max") or 0)
+        has_var = p_max_it > p_min_it + 0.01
+        preco_txt = _format_shopee_price_range(p_min_it, p_max_it)
         link = it.get("offer_link") or it.get("product_link") or ""
         lines.append(f"<b>{idx + 1})</b> {html.escape(it['nome'])}")
         lines.append(
             f"   💰 <b>{preco_txt}</b> • 🛒 {it['vendas']} vendas • ⭐ {it['nota']:.1f} • Comissão {it['comissao_pct']:.1f}%"
         )
+        if it.get("ai_verified"):
+            badge = (
+                "✅ Mesmo modelo"
+                if it.get("ai_verdict") == "exact"
+                else "🎨 Mesmo modelo (variação)"
+            )
+            reason_txt = html.escape(str(it.get("ai_reason") or ""))
+            conf = int(it.get("ai_confidence") or 0)
+            lines.append(f"   🤖 {badge} ({conf}%) — {reason_txt}")
         if link:
             lines.append(f'   🔗 <a href="{html.escape(str(link), quote=True)}">Ver oferta na Shopee</a>')
         lines.append("")
+        btn_price = (
+            f"{format_brl(p_min_it)}–{format_brl(p_max_it).replace('R$ ', '')} ⚠️"
+            if has_var
+            else format_brl(p_min_it)
+        )
         rows.append(
             [
                 {
-                    "text": f"✅ {idx + 1}) {preco_txt} • {it['vendas']} vendas • {it['comissao_pct']:.1f}%",
+                    "text": f"✅ {idx + 1}) {btn_price} • {it['vendas']} vendas • {it['comissao_pct']:.1f}%"[:56],
                     "callback_data": f"add_sh:{skey}:{idx}",
                 }
             ]
@@ -430,7 +917,273 @@ def _send_shopee_suggestions_if_missing(
     lines.append(
         f"🔎 <i>Log: busca \"{q_first}\" • {raw_total} analisados → {len(matches)} compatível(is).</i>"
     )
+    if ai_used:
+        lines.append(
+            f"🤖 <i>IA ({html.escape(str(ai_model))}, {ai_images} foto(s)) • "
+            f"{raw_total} analisados → {len(matches)} confirmado(s) ({ai_rejected} descartado(s)).</i>"
+        )
+    elif ai_error:
+        lines.append("⚠️ <i>IA indisponível (usando filtro padrão).</i>")
     rows.append([{"text": "⏭️ Pular Shopee", "callback_data": f"skip_sh:{skey}"}])
+    client.send_text(
+        admin_chat_id,
+        "\n".join(lines),
+        reply_markup={"inline_keyboard": rows},
+        disable_preview=True,
+    )
+
+
+def _send_edit_products_menu(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    db_path: Path,
+) -> None:
+    comps = [c for c in listar_comparativos(db_path=db_path) if not c["is_exemplo"]]
+    if not comps:
+        client.send_text(admin_chat_id, "Nenhum produto cadastrado para editar.")
+        return
+    rows: list[list[dict[str, str]]] = []
+    for comp in comps[:20]:
+        n_lojas = len(comp.get("ofertas") or [])
+        label = comp["nome"][:34] + ("..." if len(comp["nome"]) > 34 else "")
+        btn_txt = f"✏️ {label} ({n_lojas} loja{'s' if n_lojas != 1 else ''})"[:56]
+        rows.append(
+            [{"text": btn_txt, "callback_data": f"ed_p:{comp['id'][:48]}"}]
+        )
+    rows.append([{"text": "❌ Fechar", "callback_data": "cancel:edit"}])
+    client.send_text(
+        admin_chat_id,
+        "✏️ <b>Escolha o produto que deseja editar:</b>",
+        reply_markup={"inline_keyboard": rows},
+    )
+
+
+def _send_product_edit_panel(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    produto_id: str,
+    db_path: Path,
+) -> None:
+    comps = listar_comparativos(produto_id=produto_id, db_path=db_path)
+    if not comps:
+        _set_active_edit(None, db_path)
+        client.send_text(
+            admin_chat_id, f"Produto <code>{html.escape(produto_id)}</code> não encontrado."
+        )
+        return
+
+    _set_active_draft(None, db_path)
+    _set_active_edit(produto_id, db_path)
+    comp = comps[0]
+    ofertas = comp.get("ofertas") or []
+    foto_status = "✅ Definida" if comp.get("imagem_url") else "⚠️ Sem foto"
+
+    lines = [
+        f"✏️ <b>Editando produto:</b> {html.escape(comp['nome'])}",
+        f"🆔 <code>{html.escape(produto_id)}</code> | 📂 {html.escape(comp['categoria'])}",
+    ]
+    if comp.get("marca"):
+        lines.append(f"🏷 Marca: {html.escape(str(comp['marca']))}")
+    lines.append(f"🖼 Foto: {foto_status}")
+    lines.append("")
+    lines.append("<b>Lojas cadastradas:</b>")
+
+    rows: list[list[dict[str, str]]] = []
+    if ofertas:
+        for of in ofertas:
+            ci = of.get("cupom_info") if isinstance(of.get("cupom_info"), dict) else None
+            eff_p = float(
+                of["preco_final"] if of.get("preco_final") is not None else of["preco"]
+            )
+            if ci and ci.get("aplicavel") and eff_p < float(of["preco"]):
+                cup_txt = (
+                    f" • cupom <code>{html.escape(str(of['cupom']))}</code> "
+                    f"(estimado <b>{format_brl(eff_p)}</b>)"
+                )
+            elif of.get("cupom"):
+                cup_txt = f" • cupom <code>{html.escape(str(of['cupom']))}</code>"
+            else:
+                cup_txt = ""
+            href = html.escape(str(of["link_afiliado"]), quote=True)
+            lines.append(
+                f'• <b>{html.escape(str(of["marketplace"]))}</b>: '
+                f'{format_brl(of["preco"])}{cup_txt} (<a href="{href}">abrir</a>)'
+            )
+            row_btns: list[dict[str, str]] = [
+                {
+                    "text": f"🗑 Remover {of['marketplace']} ({format_brl(of['preco'])})"[:56],
+                    "callback_data": f"rm_of:{of['id']}",
+                }
+            ]
+            rows.append(row_btns)
+            if of.get("cupom"):
+                rows.append(
+                    [
+                        {
+                            "text": f"🧹 Remover cupom {of['cupom']} ({of['marketplace']})"[:56],
+                            "callback_data": f"rm_of_c:{of['id']}",
+                        }
+                    ]
+                )
+    else:
+        lines.append(
+            "⚠️ <i>Sem ofertas ativas — envie um link para adicionar uma loja ou exclua o produto.</i>"
+        )
+
+    if ofertas:
+        rows.append(
+            [
+                {
+                    "text": "🎟 Vincular cupom a uma loja",
+                    "callback_data": f"menu_cp_p:{produto_id[:48]}",
+                }
+            ]
+        )
+
+    if is_shopee_api_configured():
+        has_sh = any(o.get("marketplace") == "Shopee" for o in ofertas)
+        sh_label = (
+            "🔄 Trocar oferta da Shopee (API)"
+            if has_sh
+            else "🛍 Buscar oferta na Shopee (API)"
+        )
+        rows.append([{"text": sh_label, "callback_data": f"ed_sh:{produto_id[:48]}"}])
+
+    if ofertas:
+        rows.append(
+            [
+                {
+                    "text": "🖼 Atualizar foto pelos links",
+                    "callback_data": f"ed_img:{produto_id[:48]}",
+                }
+            ]
+        )
+
+    rows.append(
+        [
+            {"text": "👁 Ver prévia / Concluir", "callback_data": f"ed_done:{produto_id[:48]}"},
+            {"text": "🗑 Excluir produto", "callback_data": f"del_p:{produto_id[:48]}"},
+        ]
+    )
+
+    lines.extend(
+        [
+            "",
+            "<b>Modo edição ativo — envie agora:</b>",
+            "• Link novo para trocar ou adicionar loja (ex.: <code>https://meli.la/...</code> ou <code>249,90 | https://s.shopee.com.br/...</code>)",
+            "• Ou campos: <code>Produto: ...</code>, <code>Categoria: ...</code>, <code>Marca: ...</code>, <code>Destaque: ...</code>, <code>Notas: ...</code>, <code>Imagem: https://...</code>",
+            "• Ou toque em <b>🎟 Vincular cupom a uma loja</b> acima.",
+        ]
+    )
+
+    res = client.send_text(
+        admin_chat_id,
+        "\n".join(lines),
+        reply_markup={"inline_keyboard": rows},
+        disable_preview=True,
+    )
+    _record_preview_message((res.get("result") or {}).get("message_id"), produto_id, db_path)
+
+
+def _send_link_coupon_to_product_menu(
+    client: TelegramBotClient,
+    admin_chat_id: int,
+    produto_id: str,
+    db_path: Path,
+) -> None:
+    comps = listar_comparativos(produto_id=produto_id, db_path=db_path)
+    if not comps:
+        client.send_text(
+            admin_chat_id, f"Produto <code>{html.escape(produto_id)}</code> não encontrado."
+        )
+        return
+    comp = comps[0]
+    ofertas = comp.get("ofertas") or []
+    if not ofertas:
+        client.send_text(
+            admin_chat_id,
+            "⚠️ Este produto ainda não possui lojas ativas para vincular cupom.",
+        )
+        return
+
+    cupons_raw = listar_cupons(
+        apenas_ativos=True,
+        apenas_com_link=True,
+        ocultar_expirados=True,
+        db_path=db_path,
+    )
+    cupons = [
+        c for c in cupons_raw if classify_affiliate_link(c.get("link"), c.get("marketplace"))[0]
+    ]
+    if not cupons:
+        client.send_text(
+            admin_chat_id,
+            "Nenhum cupom pronto (com link afiliado vinculado) no momento. Use /cupons para triar os pendentes primeiro.",
+            reply_markup={
+                "inline_keyboard": [
+                    [{"text": "⬅️ Voltar", "callback_data": f"ed_p:{produto_id[:48]}"}]
+                ]
+            },
+        )
+        return
+
+    rows: list[list[dict[str, str]]] = []
+    lines = [
+        f"🎟 <b>Vincular cupom em:</b> {html.escape(comp['nome'])}",
+        "Escolha o cupom + loja para aplicar no comparativo:",
+        "",
+    ]
+    for of in ofertas:
+        mkt_of = str(of.get("marketplace") or "")
+        candidates = [
+            c
+            for c in cupons
+            if str(c.get("marketplace") or "").lower() == mkt_of.lower()
+        ]
+        if not candidates:
+            continue
+        for cp in candidates[:10]:
+            calc = calculate_coupon_discount(float(of["preco"]), cp)
+            desc = f" ({cp['desconto_texto']})" if cp.get("desconto_texto") else ""
+            if calc["aplicavel"]:
+                price_note = f" → {format_brl(calc['preco_com_cupom'])}"
+            else:
+                price_note = " (mín. não atingido)"
+            btn_text = f"🎟 {cp['codigo']}{desc} • {mkt_of}{price_note}"[:56]
+            rows.append(
+                [
+                    {
+                        "text": btn_text,
+                        "callback_data": f"lk_of_c:{of['id']}:{cp['id']}",
+                    }
+                ]
+            )
+            val_lbl = _format_coupon_validity_label(cp.get("validade"))
+            val_txt = f" • {html.escape(val_lbl)}" if val_lbl else ""
+            tit_txt = f" • <i>{html.escape(str(cp['titulo']))}</i>" if cp.get("titulo") else ""
+            lines.append(
+                f"• <b>{html.escape(mkt_of)}</b> + <code>{html.escape(str(cp['codigo']))}</code>"
+                f"{html.escape(desc)}{tit_txt}{val_txt}"
+                + (
+                    f" → <b>{format_brl(calc['preco_com_cupom'])}</b>"
+                    if calc["aplicavel"]
+                    else ""
+                )
+            )
+
+    if not rows:
+        client.send_text(
+            admin_chat_id,
+            "Não encontrei cupons ativos compatíveis com as lojas deste produto.",
+            reply_markup={
+                "inline_keyboard": [
+                    [{"text": "⬅️ Voltar", "callback_data": f"ed_p:{produto_id[:48]}"}]
+                ]
+            },
+        )
+        return
+
+    rows.append([{"text": "⬅️ Voltar para edição", "callback_data": f"ed_p:{produto_id[:48]}"}])
     client.send_text(
         admin_chat_id,
         "\n".join(lines),
@@ -851,15 +1604,21 @@ def _send_product_preview(
         client.send_text(admin_chat_id, f"Produto <code>{html.escape(produto_id)}</code> não encontrado.")
         return
     comp = comps[0]
+    if not comp.get("ofertas"):
+        client.send_text(
+            admin_chat_id,
+            f"⚠️ O produto <code>{html.escape(produto_id)}</code> está sem ofertas ativas. Adicione uma loja para gerar a prévia.",
+        )
+        _send_product_edit_panel(client, admin_chat_id, produto_id, db_path)
+        return
+
     score_info = calcular_score_comparativo(comp)
     prod_dir = output_dir / produto_id
     card_path = prod_dir / "card_telegram.png"
     caption_path = prod_dir / "telegram.txt"
 
-    if not caption_path.exists():
-        generate_content_for_product(comp, output_dir=output_dir)
-    if not card_path.exists():
-        generate_cards_for_product(comp, output_dir=output_dir)
+    generate_content_for_product(comp, output_dir=output_dir)
+    generate_cards_for_product(comp, output_dir=output_dir)
 
     caption = caption_path.read_text(encoding="utf-8")
     keyboard = {
@@ -876,9 +1635,13 @@ def _send_product_preview(
             ],
             [
                 {
+                    "text": "✏️ Editar produto",
+                    "callback_data": f"ed_p:{produto_id[:48]}",
+                },
+                {
                     "text": "🗑 Excluir produto",
                     "callback_data": f"del_p:{produto_id[:48]}",
-                }
+                },
             ],
         ]
     }
@@ -913,7 +1676,9 @@ def _send_draft_status(
         f"<b>Lojas adicionadas ({len(ofertas)}):</b>",
     ]
     for of in ofertas:
-        lines.append(f"• <b>{html.escape(of['marketplace'])}:</b> {format_brl(of['preco'])}")
+        eff_p = float(of["preco_final"] if of.get("preco_final") is not None else of["preco"])
+        cup_s = f" (cupom {of['cupom']})" if of.get("cupom") and eff_p < float(of["preco"]) else ""
+        lines.append(f"• <b>{html.escape(of['marketplace'])}:</b> {format_brl(eff_p)}{html.escape(cup_s)}")
     lines.append("")
     lines.append("Envie a próxima loja ou clique abaixo para finalizar:")
     keyboard = {
@@ -960,6 +1725,7 @@ def _handle_quick_offer(
     target_produto_id: str | None = None,
     draft_mode: bool = False,
     draft_categoria: str | None = None,
+    edit_mode: bool = False,
 ) -> str | None:
     parsed = parse_quick_offer_message(text)
     ofertas_raw = parsed["ofertas"]
@@ -972,23 +1738,27 @@ def _handle_quick_offer(
             existing_comp = found[0]
 
     if not ofertas_raw:
-        if existing_comp and any(parsed[k] for k in ("nome", "categoria", "marca", "destaque", "notas")):
+        if existing_comp and any(
+            parsed[k] for k in ("nome", "categoria", "marca", "destaque", "notas", "imagem_url")
+        ):
             upsert_produto(
                 produto_id=existing_comp["id"],
                 nome=parsed["nome"] or existing_comp["nome"],
                 categoria=parsed["categoria"] or existing_comp["categoria"],
                 marca=parsed["marca"] or existing_comp.get("marca"),
                 destaque=parsed["destaque"] or existing_comp.get("destaque"),
-                imagem_url=existing_comp.get("imagem_url"),
+                imagem_url=parsed.get("imagem_url") or existing_comp.get("imagem_url"),
                 notas=parsed["notas"] or existing_comp.get("notas"),
                 is_exemplo=False,
                 db_path=db_path,
             )
             comps = listar_comparativos(produto_id=existing_comp["id"], db_path=db_path)
-            if comps:
+            if comps and comps[0].get("ofertas"):
                 generate_content_for_product(comps[0], output_dir=output_dir)
                 generate_cards_for_product(comps[0], output_dir=output_dir)
             build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+            if edit_mode:
+                client.send_text(admin_chat_id, "✅ Comparativo atualizado!")
             _send_product_preview(client, admin_chat_id, existing_comp["id"], db_path, output_dir)
             return existing_comp["id"]
         client.send_text(admin_chat_id, "Não encontrei links válidos na mensagem.")
@@ -997,10 +1767,23 @@ def _handle_quick_offer(
     resolved: list[dict[str, Any]] = []
     missing_prices: list[str] = []
     best_name = parsed["nome"] or (existing_comp["nome"] if existing_comp else None)
-    best_image: str | None = existing_comp.get("imagem_url") if existing_comp else None
+    best_image: str | None = parsed.get("imagem_url") or (
+        existing_comp.get("imagem_url") if existing_comp else None
+    )
 
     for item in ofertas_raw:
-        meta = extract_link_metadata(item["url"])
+        url_item = str(item["url"])
+        if is_shopee_api_configured() and (
+            item["marketplace"] == "Shopee"
+            or any(k in url_item.lower() for k in ("shopee", "shope.ee", "shp.ee"))
+        ):
+            is_aff_sh, _ = classify_affiliate_link(url_item, "Shopee")
+            if not is_aff_sh:
+                conv = convert_shopee_url_to_affiliate(url_item)
+                if conv:
+                    url_item = conv
+
+        meta = extract_link_metadata(url_item)
         mkt = item["marketplace"] or meta.get("marketplace")
         preco = item["preco"] if item["preco"] is not None else meta.get("preco")
         _log_bot(f"Link extraido: loja={mkt} | preco={preco} | nome={meta.get('nome')}")
@@ -1009,18 +1792,29 @@ def _handle_quick_offer(
         if not best_image and meta.get("imagem_url"):
             best_image = meta["imagem_url"]
 
-        if not mkt:
-            missing_prices.append(f"Loja não identificada para {item['url']}")
+        if (
+            item["preco"] is None
+            and mkt == "Shopee"
+            and _has_significant_price_variation(meta.get("preco_min"), meta.get("preco_max"))
+        ):
+            preco = None
+            missing_prices.append(
+                f"<b>Shopee</b> tem variações de <b>{format_brl(meta['preco_min'])}</b> a "
+                f"<b>{format_brl(meta['preco_max'])}</b> — informe o preço da variação certa "
+                f"(ex.: <code>PRECO | {html.escape(url_item)}</code>)"
+            )
+        elif not mkt:
+            missing_prices.append(f"Loja não identificada para {url_item}")
         elif preco is None:
             missing_prices.append(f"<b>{html.escape(mkt)}</b> sem preço automático")
 
         resolved.append(
             {
                 "marketplace": mkt,
-                "url": item["url"],
+                "url": url_item,
                 "preco": preco,
                 "cupom": item["cupom"],
-                "frete_info": item["frete_info"],
+                "frete_info": item["frete_info"] or meta.get("frete_info"),
             }
         )
 
@@ -1069,6 +1863,7 @@ def _handle_quick_offer(
             link_afiliado=str(of["url"]),
             cupom=of["cupom"],
             frete_info=of["frete_info"],
+            substituir_historico_hoje=bool(existing_comp),
             db_path=db_path,
         )
 
@@ -1084,14 +1879,17 @@ def _handle_quick_offer(
         return produto_id
 
     comps = listar_comparativos(produto_id=produto_id, db_path=db_path)
-    if comps:
+    if comps and comps[0].get("ofertas"):
         generate_content_for_product(comps[0], output_dir=output_dir)
         generate_cards_for_product(comps[0], output_dir=output_dir)
     build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+    if edit_mode:
+        client.send_text(admin_chat_id, "✅ Comparativo atualizado!")
     _send_product_preview(client, admin_chat_id, produto_id, db_path, output_dir)
-    _send_shopee_suggestions_if_missing(
-        client, admin_chat_id, produto_id, draft_mode=False, db_path=db_path
-    )
+    if not edit_mode:
+        _send_shopee_suggestions_if_missing(
+            client, admin_chat_id, produto_id, draft_mode=False, db_path=db_path
+        )
     return produto_id
 
 
@@ -1119,9 +1917,10 @@ def _handle_admin_message(
             "/novo [categoria] • /fechar • /cancelar — cadastrar produto 1 loja por vez\n"
             "/loja ... — cadastrar vitrine ou loja inteira em oferta\n"
             "/lojas • /editar_loja • /apagar_lojas — gerenciar campanhas de loja\n"
-            "/cupons • /postar_cupons [loja] • /apagar_cupons — gerenciar cupons\n"
-            "/link_cupom CODIGO URL — vincular seu link afiliado a um cupom\n"
-            "/produtos • /apagar • /publicar &lt;slug&gt; — produtos salvos\n"
+            "/cupons • /postar_cupom [CODIGO] • /postar_cupons [loja] • /apagar_cupons — cupons\n"
+            "/link_cupom CODIGO URL [| Rótulo] — vincular link afiliado e rótulo\n"
+            "/produtos • /editar • /apagar • /publicar &lt;slug&gt; — gerenciar produtos salvos\n"
+            "/top [N] — prévia e postagem do Top maiores economias da semana\n"
             "/shopee &lt;busca&gt; • /buscar_shopee [slug] — buscar na Shopee API\n"
             "/atualizar — atualizar preços ao vivo\n"
             "/subir_site — publicar alterações no site agora (GitHub)\n"
@@ -1151,32 +1950,69 @@ def _handle_admin_message(
     if low.startswith("/cupons"):
         parts = text.split(maxsplit=1)
         filtro = FILTER_ALIASES.get(parts[1].strip().lower(), parts[1].strip()) if len(parts) > 1 else None
-        cupons = listar_cupons(marketplace=filtro, apenas_ativos=True, db_path=db_path)
-        if not cupons:
+        prontos = listar_cupons(
+            marketplace=filtro,
+            apenas_ativos=True,
+            apenas_com_link=True,
+            ocultar_expirados=True,
+            db_path=db_path,
+        )
+        pendentes = listar_cupons(
+            marketplace=filtro,
+            apenas_ativos=True,
+            apenas_pendentes=True,
+            ocultar_expirados=True,
+            db_path=db_path,
+        )
+        if not prontos and not pendentes:
             client.send_text(chat_id, "Nenhum cupom ativo salvo ainda. Encaminhe uma mensagem de cupom para mim!")
             return
-        lines = [f"🎟 <b>Cupons ativos ({len(cupons)}):</b>", ""]
-        has_missing_link = False
-        for c in cupons[:15]:
-            desc = f" — {html.escape(c['desconto_texto'])}" if c.get("desconto_texto") else ""
-            val = f" (até {html.escape(c['validade'])})" if c.get("validade") else ""
-            is_aff, _ = classify_affiliate_link(c.get("link"), c.get("marketplace"))
-            link_tag = "" if is_aff else " • ⚠️ <i>sem link afiliado</i>"
-            if not is_aff:
-                has_missing_link = True
-            lines.append(
-                f"• <b>{html.escape(c['marketplace'])}</b>: <code>{html.escape(c['codigo'])}</code>{desc}{val}{link_tag}"
+
+        lines: list[str] = []
+        if prontos:
+            lines.append(f"✅ <b>Cupons prontos / no site ({len(prontos)}):</b>")
+            for c in prontos[:15]:
+                desc = f" — {html.escape(c['desconto_texto'])}" if c.get("desconto_texto") else ""
+                tit = f" • <i>{html.escape(str(c['titulo']))}</i>" if c.get("titulo") else ""
+                val_lbl = _format_coupon_validity_label(c.get("validade"))
+                val = f" ({html.escape(val_lbl)})" if val_lbl else ""
+                lines.append(
+                    f"• <b>{html.escape(c['marketplace'])}</b>: <code>{html.escape(c['codigo'])}</code>{desc}{tit}{val}"
+                )
+            lines.append("")
+
+        if pendentes:
+            lines.append(f"⏳ <b>Pendentes de triagem / ocultos ({len(pendentes)}):</b>")
+            for c in pendentes[:15]:
+                desc = f" — {html.escape(c['desconto_texto'])}" if c.get("desconto_texto") else ""
+                val_lbl = _format_coupon_validity_label(c.get("validade"))
+                val = f" ({html.escape(val_lbl)})" if val_lbl else ""
+                lines.append(
+                    f"• <b>{html.escape(c['marketplace'])}</b>: <code>{html.escape(c['codigo'])}</code>{desc}{val}"
+                )
+
+        kb_rows: list[list[dict[str, str]]] = []
+        if prontos:
+            kb_rows.append(
+                [
+                    {"text": "🚀 Postar 1 cupom", "callback_data": "menu_pub_c"},
+                    {"text": "📢 Postar resumo", "callback_data": "preview_coupons_all"},
+                ]
             )
-        if has_missing_link:
-            lines.append("\n💡 Use <code>/link_cupom CODIGO https://meli.la/...</code> para adicionar seu link.")
+        if pendentes:
+            kb_rows.append(
+                [
+                    {
+                        "text": f"🔗 Triar pendentes ({len(pendentes)})",
+                        "callback_data": "menu_pend_c",
+                    }
+                ]
+            )
+        kb_rows.append([{"text": "🗑 Desativar cupons", "callback_data": "menu_del_c"}])
         client.send_text(
             chat_id,
-            "\n".join(lines),
-            reply_markup={
-                "inline_keyboard": [
-                    [{"text": "🗑 Desativar cupons", "callback_data": "menu_del_c"}]
-                ]
-            },
+            "\n".join(lines).strip(),
+            reply_markup={"inline_keyboard": kb_rows},
         )
         return
 
@@ -1185,16 +2021,25 @@ def _handle_admin_message(
         if len(parts) < 3:
             client.send_text(
                 chat_id,
-                "Use: <code>/link_cupom CODIGO https://meli.la/...</code>",
+                "Use: <code>/link_cupom CODIGO https://meli.la/... | Rótulo opcional</code>",
             )
             return
         codigo = parts[1].strip().upper()
-        raw_url = parts[2].strip()
-        m_url = re.search(r"https?://\S+", raw_url)
+        rest = parts[2].strip()
+        titulo_opt: str | None = None
+        if "|" in rest:
+            left_part, right_part = rest.split("|", 1)
+            rest = left_part.strip()
+            titulo_opt = right_part.strip() or None
+        m_url = re.search(r"https?://\S+", rest)
         if not m_url:
             client.send_text(chat_id, "⚠️ Informe uma URL válida junto com o código.")
             return
         url_final = m_url.group(0).rstrip(".,;)>]")
+        if titulo_opt is None:
+            after_url = (rest[: m_url.start()] + " " + rest[m_url.end() :]).strip(" -|:,")
+            if after_url:
+                titulo_opt = after_url[:80]
 
         shopee_converted = False
         if is_shopee_api_configured() and any(
@@ -1217,7 +2062,9 @@ def _handle_admin_message(
             )
             return
 
-        updated = atualizar_link_cupom(codigo, url_final, db_path=db_path)
+        updated = atualizar_link_cupom(
+            codigo, url_final, titulo=titulo_opt, db_path=db_path
+        )
         if updated == 0:
             client.send_text(
                 chat_id,
@@ -1228,20 +2075,39 @@ def _handle_admin_message(
         conv_note = " (convertido via Shopee API)" if shopee_converted else ""
         client.send_text(
             chat_id,
-            (
-                f"✅ Link afiliado vinculado ao cupom <code>{html.escape(codigo)}</code>{conv_note}!\n"
-                "💡 Envie /postar_cupons para postar no canal ou /subir_site para atualizar o site."
-            ),
+            f"✅ Link afiliado vinculado ao cupom <code>{html.escape(codigo)}</code>{conv_note}!",
         )
+        cupom_obj = obter_cupom_por_codigo(codigo, db_path=db_path)
+        if cupom_obj:
+            _send_single_coupon_preview(client, chat_id, cupom_obj)
         return
 
-    if low.startswith("/postar_cupons"):
+    if re.match(r"^/postar_cupons(?:@\w+)?(?:\s|$)", low):
         parts = text.split(maxsplit=1)
         raw_arg = parts[1].strip().lower() if len(parts) > 1 else "todos"
         filtro = FILTER_ALIASES.get(raw_arg, None if raw_arg == "todos" else parts[1].strip())
-        cupons = listar_cupons(marketplace=filtro, apenas_ativos=True, db_path=db_path)
+        cupons = listar_cupons(
+            marketplace=filtro,
+            apenas_ativos=True,
+            apenas_com_link=True,
+            ocultar_expirados=True,
+            db_path=db_path,
+        )
         if not cupons:
-            client.send_text(chat_id, "Nenhum cupom ativo encontrado para montar a postagem.")
+            pend = listar_cupons(
+                marketplace=filtro,
+                apenas_ativos=True,
+                apenas_pendentes=True,
+                ocultar_expirados=True,
+                db_path=db_path,
+            )
+            if pend:
+                client.send_text(
+                    chat_id,
+                    f"Nenhum cupom pronto com link afiliado ainda ({len(pend)} pendente(s) em /cupons).",
+                )
+            else:
+                client.send_text(chat_id, "Nenhum cupom ativo pronto para montar a postagem.")
             return
         digest = _format_coupons_digest(cupons, filtro_loja=filtro)
         cb_key = filtro or "todos"
@@ -1259,6 +2125,30 @@ def _handle_admin_message(
         client.send_text(chat_id, digest, reply_markup=keyboard, disable_preview=True)
         return
 
+    if re.match(r"^/postar_cupom(?:@\w+)?(?:\s|$)", low):
+        parts = text.split(maxsplit=1)
+        if len(parts) < 2 or not parts[1].strip():
+            _send_publish_single_coupon_menu(client, chat_id, db_path)
+            return
+        codigo = parts[1].strip().upper()
+        cp = obter_cupom_por_codigo(codigo, db_path=db_path)
+        if not cp or not cp.get("ativo"):
+            client.send_text(
+                chat_id,
+                f"Cupom <code>{html.escape(codigo)}</code> não encontrado ou inativo.",
+            )
+            return
+        if not classify_affiliate_link(cp.get("link"), cp.get("marketplace"))[0]:
+            _set_active_coupon_action({"cupom_id": int(cp["id"]), "mode": "link"}, db_path)
+            client.send_text(
+                chat_id,
+                f"⚠️ O cupom <code>{html.escape(codigo)}</code> ainda está pendente sem seu link afiliado.\n"
+                "Envie agora seu <code>https://meli.la/...</code> (opcional: <code>| Rótulo curto</code>).",
+            )
+            return
+        _send_single_coupon_preview(client, chat_id, cp)
+        return
+
     if low.startswith("/produtos"):
         comps = [c for c in listar_comparativos(db_path=db_path) if not c["is_exemplo"]]
         if not comps:
@@ -1268,11 +2158,16 @@ def _handle_admin_message(
         for comp in comps:
             sc = calcular_score_comparativo(comp)
             melhor = comp.get("melhor_oferta")
-            best_txt = (
-                f"{format_brl(melhor['preco'])} ({html.escape(melhor['marketplace'])})"
-                if melhor
-                else "sem ofertas"
-            )
+            if melhor:
+                eff_m = float(
+                    melhor["preco_final"]
+                    if melhor.get("preco_final") is not None
+                    else melhor["preco"]
+                )
+                cup_s = f" • cupom {melhor['cupom']}" if melhor.get("cupom") else ""
+                best_txt = f"{format_brl(eff_m)} ({html.escape(melhor['marketplace'])}{html.escape(cup_s)})"
+            else:
+                best_txt = "sem ofertas"
             lines.append(
                 f"• <code>{html.escape(comp['id'])}</code> — {best_txt} | Score <b>{sc['score']}/100</b>"
             )
@@ -1281,7 +2176,10 @@ def _handle_admin_message(
             "\n".join(lines),
             reply_markup={
                 "inline_keyboard": [
-                    [{"text": "🗑 Apagar algum produto", "callback_data": "menu_del_p"}]
+                    [
+                        {"text": "✏️ Editar produto", "callback_data": "menu_ed_p"},
+                        {"text": "🗑 Apagar produto", "callback_data": "menu_del_p"},
+                    ]
                 ]
             },
         )
@@ -1318,6 +2216,7 @@ def _handle_admin_message(
                 f"📉 <b>{html.escape(q['nome'])}</b> ({html.escape(q['marketplace'])}): "
                 f"{format_brl(q['preco_anterior'])} → <b>{format_brl(q['preco_novo'])}</b>"
             )
+        lines.extend(_format_variacoes_manuais_lines(res.get("variacoes_manuais") or []))
         if res["erros"]:
             lines.append(f"⚠️ Erros: {len(res['erros'])}")
         client.send_text(chat_id, "\n".join(lines))
@@ -1329,6 +2228,14 @@ def _handle_admin_message(
             client.send_text(chat_id, "Use: <code>/publicar slug-do-produto</code>")
             return
         _send_product_preview(client, chat_id, parts[1].strip(), db_path, output_dir)
+        return
+
+    if re.match(r"^/(?:top|resumo|ranking)(?:@\w+)?(?:\s|$)", low):
+        parts = text.split(maxsplit=1)
+        n_items = 3
+        if len(parts) > 1 and parts[1].strip().isdigit():
+            n_items = max(1, min(8, int(parts[1].strip())))
+        _send_top_preview(client, chat_id, n_items, db_path)
         return
 
     if low.startswith("/shopee"):
@@ -1359,9 +2266,10 @@ def _handle_admin_message(
         lines = [f"🛍 <b>Shopee API — {html.escape(query)}</b>", ""]
         for it in items:
             link = html.escape(it.get("offer_link") or it.get("product_link") or "", quote=True)
+            preco_range = _format_shopee_price_range(it.get("preco_min"), it.get("preco_max"))
             lines.append(f"• <b>{html.escape(it['nome'])}</b>")
             lines.append(
-                f"  {format_brl(it['preco_min'])} | Comissão: {it['comissao_pct']:.1f}% | Vendas: {it['vendas']}"
+                f"  {preco_range} | Comissão: {it['comissao_pct']:.1f}% | Vendas: {it['vendas']}"
             )
             if link:
                 lines.append(f'  🔗 <a href="{link}">Link de afiliado pronto</a>')
@@ -1391,18 +2299,24 @@ def _handle_admin_message(
         if not comps_target:
             client.send_text(chat_id, f"Produto <code>{html.escape(target_pid)}</code> não encontrado.")
             return
-        if any(o.get("marketplace") == "Shopee" for o in (comps_target[0].get("ofertas") or [])):
+        has_sh = any(o.get("marketplace") == "Shopee" for o in (comps_target[0].get("ofertas") or []))
+        if has_sh:
             client.send_text(
                 chat_id,
-                f"ℹ️ O produto <code>{html.escape(target_pid)}</code> já possui oferta da Shopee.",
+                f"⏳ Buscando opções na Shopee para substituir a oferta atual de <b>{html.escape(comps_target[0]['nome'])}</b>...",
             )
-            return
-        client.send_text(
-            chat_id,
-            f"⏳ Buscando ofertas na Shopee para <b>{html.escape(comps_target[0]['nome'])}</b>...",
-        )
+        else:
+            client.send_text(
+                chat_id,
+                f"⏳ Buscando ofertas na Shopee para <b>{html.escape(comps_target[0]['nome'])}</b>...",
+            )
         _send_shopee_suggestions_if_missing(
-            client, chat_id, target_pid, draft_mode=is_draft, db_path=db_path
+            client,
+            chat_id,
+            target_pid,
+            draft_mode=is_draft,
+            db_path=db_path,
+            allow_replace=True,
         )
         return
 
@@ -1428,6 +2342,7 @@ def _handle_admin_message(
             f"• Comparativos no site: {res['site_total']}",
             f"• Site no GitHub: {html.escape(git_status)}",
         ]
+        lines.extend(_format_variacoes_manuais_lines(ref.get("variacoes_manuais") or []))
         if git_status == "publicado via git push":
             lines.append("\n🌐 O site no GitHub Pages atualiza no ar em ~30–60s.")
         client.send_text(chat_id, "\n".join(lines))
@@ -1524,6 +2439,48 @@ def _handle_admin_message(
         _apply_campaign_edit(client, chat_id, target_cid, edit_body, db_path, site_data_dir)
         return
 
+    if re.match(r"^/(?:editar|editar_produto)(?:@\w+)?(?:\s|$)", low):
+        body = re.sub(
+            r"^/(?:editar|editar_produto)(?:@\w+)?\b",
+            "",
+            text,
+            flags=re.IGNORECASE,
+        ).strip()
+        if not body:
+            _send_edit_products_menu(client, chat_id, db_path)
+            return
+
+        m_edit = re.match(
+            r"^([a-zA-Z0-9_-]+)(?:\s*\|\s*|\s*\r?\n\s*|\s+)(.+)$",
+            body,
+            re.DOTALL,
+        )
+        if m_edit:
+            target_pid = m_edit.group(1).strip()
+            edit_payload = m_edit.group(2).strip()
+            if not listar_comparativos(produto_id=target_pid, db_path=db_path):
+                client.send_text(
+                    chat_id,
+                    f"Produto <code>{html.escape(target_pid)}</code> não encontrado. Veja os IDs em /produtos.",
+                )
+                return
+            _set_active_edit(None, db_path)
+            _handle_quick_offer(
+                client,
+                chat_id,
+                edit_payload,
+                db_path,
+                output_dir,
+                site_data_dir,
+                target_produto_id=target_pid,
+                draft_mode=False,
+                edit_mode=True,
+            )
+            return
+
+        _send_product_edit_panel(client, chat_id, body.strip(), db_path)
+        return
+
     if re.match(r"^/(?:loja|campanha)\b", low):
         parsed_camp = parse_store_campaign_message(text)
         if not parsed_camp.get("titulo") or not parsed_camp.get("link"):
@@ -1582,6 +2539,8 @@ def _handle_admin_message(
     if low.startswith("/novo"):
         parts = text.split(maxsplit=1)
         cat_arg = parts[1].strip() if len(parts) > 1 and parts[1].strip() else None
+        _set_active_edit(None, db_path)
+        _set_active_coupon_action(None, db_path)
         _set_active_draft({"produto_id": None, "categoria": cat_arg}, db_path)
         cat_line = f"\n📂 Categoria padrão: <b>{html.escape(cat_arg)}</b>" if cat_arg else ""
         client.send_text(
@@ -1602,11 +2561,25 @@ def _handle_admin_message(
         return
 
     if low.startswith("/cancelar"):
-        if _get_active_draft(db_path):
+        had_draft = bool(_get_active_draft(db_path))
+        had_edit = bool(_get_active_edit(db_path))
+        had_coupon = bool(_get_active_coupon_action(db_path))
+        if had_draft:
             _set_active_draft(None, db_path)
+        if had_edit:
+            _set_active_edit(None, db_path)
+        if had_coupon:
+            _set_active_coupon_action(None, db_path)
+        if had_draft and not had_edit and not had_coupon:
             client.send_text(chat_id, "❌ Montagem cancelada.")
+        elif had_edit and not had_draft and not had_coupon:
+            client.send_text(chat_id, "❌ Edição encerrada.")
+        elif had_coupon and not had_draft and not had_edit:
+            client.send_text(chat_id, "❌ Vínculo/edição de cupom cancelado.")
+        elif had_draft or had_edit or had_coupon:
+            client.send_text(chat_id, "❌ Ação em andamento encerrada.")
         else:
-            client.send_text(chat_id, "Não havia nenhuma montagem em andamento.")
+            client.send_text(chat_id, "Não havia nenhuma montagem, edição ou vínculo em andamento.")
         return
 
     # Mensagem livre ou encaminhada: 1) Reply a anúncio de loja pendente; 2) Reply a produto; 3) Rascunho ativo (/novo); 4) Cupom vs. Campanha vs. Produto
@@ -1673,7 +2646,8 @@ def _handle_admin_message(
     replied_pid = _resolve_replied_produto_id(msg, db_path)
     quick = parse_quick_offer_message(text)
     if replied_pid and (
-        quick["ofertas"] or any(quick[k] for k in ("nome", "categoria", "marca", "destaque", "notas"))
+        quick["ofertas"]
+        or any(quick[k] for k in ("nome", "categoria", "marca", "destaque", "notas", "imagem_url"))
     ):
         _handle_quick_offer(
             client,
@@ -1684,6 +2658,99 @@ def _handle_admin_message(
             site_data_dir,
             target_produto_id=replied_pid,
             draft_mode=False,
+        )
+        return
+
+    active_coupon = _get_active_coupon_action(db_path)
+    if active_coupon and not text.startswith("/"):
+        cid_cp = int(active_coupon["cupom_id"])
+        mode_cp = str(active_coupon.get("mode") or "link")
+        cp_obj = obter_cupom(cid_cp, db_path=db_path)
+        if not cp_obj:
+            _set_active_coupon_action(None, db_path)
+            client.send_text(chat_id, "Cupom não encontrado. Use /cupons.")
+            return
+
+        if mode_cp == "label":
+            raw_lbl = text.strip()
+            new_lbl = "" if raw_lbl.lower() in {"-", "limpar", "remover", "nenhum"} else raw_lbl[:80]
+            atualizar_cupom_por_id(cid_cp, titulo=new_lbl, db_path=db_path)
+            _set_active_coupon_action(None, db_path)
+            build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+            updated_cp = obter_cupom(cid_cp, db_path=db_path)
+            client.send_text(chat_id, "✅ Rótulo do cupom atualizado!")
+            if updated_cp:
+                _send_single_coupon_preview(client, chat_id, updated_cp)
+            return
+
+        m_url = re.search(r"https?://\S+", text)
+        if not m_url:
+            client.send_text(
+                chat_id,
+                f"⚠️ Cole um link válido para o cupom <code>{html.escape(cp_obj['codigo'])}</code> (ou envie /cancelar).",
+            )
+            return
+        url_final = m_url.group(0).rstrip(".,;)>]")
+        titulo_opt: str | None = None
+        if "|" in text:
+            left_p, right_p = text.split("|", 1)
+            if m_url.group(0) in left_p and right_p.strip():
+                titulo_opt = right_p.strip()[:80]
+            elif m_url.group(0) in right_p and left_p.strip():
+                titulo_opt = left_p.strip()[:80]
+        else:
+            after_url = (text[: m_url.start()] + " " + text[m_url.end() :]).strip(" -|:,")
+            if after_url:
+                titulo_opt = after_url[:80]
+
+        if is_shopee_api_configured() and (
+            cp_obj.get("marketplace") == "Shopee"
+            or any(k in url_final.lower() for k in ("shopee", "shope.ee", "shp.ee", "bit.ly"))
+        ):
+            conv = convert_shopee_url_to_affiliate(url_final)
+            if conv:
+                url_final = conv
+
+        is_aff, reason = classify_affiliate_link(url_final, cp_obj.get("marketplace"))
+        if not is_aff:
+            client.send_text(
+                chat_id,
+                (
+                    f"⚠️ <b>Link bloqueado ({html.escape(reason)}).</b>\n\n"
+                    f"Gere seu link afiliado (<code>meli.la/...</code>) para <code>{html.escape(cp_obj['codigo'])}</code> "
+                    "e envie novamente (ou /cancelar)."
+                ),
+            )
+            return
+
+        atualizar_cupom_por_id(cid_cp, link=url_final, titulo=titulo_opt, db_path=db_path)
+        _set_active_coupon_action(None, db_path)
+        build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+        updated_cp = obter_cupom(cid_cp, db_path=db_path)
+        client.send_text(
+            chat_id,
+            f"✅ Cupom <code>{html.escape(cp_obj['codigo'])}</code> vinculado e liberado para o site!",
+        )
+        if updated_cp:
+            _send_single_coupon_preview(client, chat_id, updated_cp)
+        return
+
+    active_edit = _get_active_edit(db_path)
+    if active_edit and (
+        quick["ofertas"]
+        or any(quick[k] for k in ("nome", "categoria", "marca", "destaque", "notas", "imagem_url"))
+    ):
+        _set_active_edit(None, db_path)
+        _handle_quick_offer(
+            client,
+            chat_id,
+            text,
+            db_path,
+            output_dir,
+            site_data_dir,
+            target_produto_id=active_edit,
+            draft_mode=False,
+            edit_mode=True,
         )
         return
 
@@ -1735,7 +2802,7 @@ def _handle_admin_message(
                     obs = f"LINK_ORIGEM: {raw_link}"
                     blocked_reason = reason
 
-            upsert_cupom(
+            cid_saved = upsert_cupom(
                 marketplace=cp["marketplace"],
                 codigo=cp["codigo"],
                 desconto_texto=cp.get("desconto_texto"),
@@ -1745,81 +2812,42 @@ def _handle_admin_message(
                 link=link_to_save,
                 origem=cp.get("origem"),
                 observacoes=obs,
+                titulo=cp.get("titulo"),
+                expira_em=cp.get("expira_em"),
                 db_path=db_path,
+            )
+            saved_row = obter_cupom(cid_saved, db_path=db_path) or {}
+            has_valid_link = bool(
+                saved_row.get("link")
+                and classify_affiliate_link(saved_row.get("link"), saved_row.get("marketplace"))[0]
             )
             entry = {
                 **cp,
-                "link_final": link_to_save,
+                "id": cid_saved,
+                "link_final": saved_row.get("link") or link_to_save,
                 "raw_link": raw_link,
                 "shopee_converted": shopee_converted,
                 "blocked_reason": blocked_reason,
             }
-            if blocked_reason:
-                saved_blocked.append(entry)
-            else:
+            if has_valid_link:
                 saved_ok.append(entry)
+            else:
+                saved_blocked.append(entry)
 
         build_site_data(db_path=db_path, site_data_dir=site_data_dir)
-        lines = [f"✅ <b>{len(coupons)} cupom(ns) salvo(s)!</b>", ""]
-        for cp in saved_ok:
-            desc = f" ({html.escape(cp['desconto_texto'])})" if cp.get("desconto_texto") else ""
-            tag = " • ✅ <i>Link Shopee convertido!</i>" if cp.get("shopee_converted") else ""
-            lines.append(
-                f"• <b>{html.escape(cp['marketplace'])}</b>: <code>{html.escape(cp['codigo'])}</code>{desc}{tag}"
-            )
-        if saved_blocked:
-            lines.append("")
-            lines.append("⚠️ <b>Links genéricos bloqueados (não geram comissão):</b>")
-            for cp in saved_blocked:
+        if saved_ok:
+            lines = [f"✅ <b>{len(saved_ok)} cupom(ns) pronto(s) para postar e no site:</b>", ""]
+            for cp in saved_ok:
                 desc = f" ({html.escape(cp['desconto_texto'])})" if cp.get("desconto_texto") else ""
+                tag = " • ✅ <i>Link Shopee convertido!</i>" if cp.get("shopee_converted") else ""
                 lines.append(
-                    f"• <b>{html.escape(cp['marketplace'])}</b>: <code>{html.escape(cp['codigo'])}</code>{desc}"
+                    f"• <b>{html.escape(cp['marketplace'])}</b>: <code>{html.escape(cp['codigo'])}</code>{desc}{tag}"
                 )
-                if cp.get("raw_link"):
-                    lines.append(f"  1) Abra logado: {html.escape(cp['raw_link'])}")
-                lines.append(
-                    f"  2) Gere seu <code>meli.la</code> e envie:\n"
-                    f"  <code>/link_cupom {html.escape(cp['codigo'])} https://meli.la/SEU_LINK</code>"
-                )
-        lines.append("\nEnvie /postar_cupons para prévia ou /subir_site para publicar no site.")
-        client.send_text(chat_id, "\n".join(lines), disable_preview=True)
-        return
+            lines.append("\n💡 Use /postar_cupom ou /postar_cupons para publicar no canal.")
+            client.send_text(chat_id, "\n".join(lines), disable_preview=True)
 
-    if low.startswith("/buscar_shopee"):
-        if not is_shopee_api_configured():
-            client.send_text(chat_id, "⏳ Shopee Open API não configurada no .env.")
-            return
-        parts = text.split(maxsplit=1)
-        target_pid = parts[1].strip() if len(parts) > 1 and parts[1].strip() else None
-        active_draft = _get_active_draft(db_path)
-        is_draft = False
-        if not target_pid and active_draft and active_draft.get("produto_id"):
-            target_pid = str(active_draft["produto_id"])
-            is_draft = True
-        if not target_pid:
-            comps = [c for c in listar_comparativos(db_path=db_path) if not c["is_exemplo"]]
-            if comps:
-                target_pid = str(comps[0]["id"])
-        if not target_pid:
-            client.send_text(chat_id, "Nenhum produto encontrado para buscar na Shopee.")
-            return
-        comps_target = listar_comparativos(produto_id=target_pid, db_path=db_path)
-        if not comps_target:
-            client.send_text(chat_id, f"Produto <code>{html.escape(target_pid)}</code> não encontrado.")
-            return
-        if any(o.get("marketplace") == "Shopee" for o in (comps_target[0].get("ofertas") or [])):
-            client.send_text(
-                chat_id,
-                f"ℹ️ O produto <code>{html.escape(target_pid)}</code> já possui oferta da Shopee.",
-            )
-            return
-        client.send_text(
-            chat_id,
-            f"⏳ Buscando ofertas na Shopee para <b>{html.escape(comps_target[0]['nome'])}</b>...",
-        )
-        _send_shopee_suggestions_if_missing(
-            client, chat_id, target_pid, draft_mode=is_draft, db_path=db_path
-        )
+        if saved_blocked:
+            _send_pending_coupons_triage(client, chat_id, saved_blocked)
         return
 
     if not looks_like_product_intake:
@@ -1856,9 +2884,350 @@ def _handle_callback(
         _send_delete_products_menu(client, chat_id, db_path)
         return
 
+    if data == "menu_ed_p":
+        client.answer_callback(cb_id)
+        _send_edit_products_menu(client, chat_id, db_path)
+        return
+
+    if data.startswith("ed_p:"):
+        pid = data.split(":", 1)[1]
+        client.answer_callback(cb_id)
+        _send_product_edit_panel(client, chat_id, pid, db_path)
+        return
+
+    if data.startswith("menu_cp_p:"):
+        pid = data.split(":", 1)[1]
+        client.answer_callback(cb_id)
+        _send_link_coupon_to_product_menu(client, chat_id, pid, db_path)
+        return
+
+    if data.startswith("lk_of_c:"):
+        parts = data.split(":")
+        if len(parts) != 3:
+            client.answer_callback(cb_id, "Seleção inválida.")
+            return
+        try:
+            oid = int(parts[1])
+            cid = int(parts[2])
+        except ValueError:
+            client.answer_callback(cb_id, "Parâmetros inválidos.")
+            return
+        cp = obter_cupom(cid, db_path=db_path)
+        if not cp or not cp.get("ativo"):
+            client.answer_callback(cb_id, "Cupom não encontrado ou inativo.")
+            return
+        updated_of = atualizar_cupom_oferta(oid, str(cp["codigo"]), db_path=db_path)
+        if not updated_of:
+            client.answer_callback(cb_id, "Oferta não encontrada ou inativa.")
+            return
+        pid = str(updated_of["produto_id"])
+        if _get_active_edit(db_path) == pid:
+            _set_active_edit(None, db_path)
+        client.clear_buttons(chat_id, message_id)
+        comps = listar_comparativos(produto_id=pid, db_path=db_path)
+        if comps and comps[0].get("ofertas"):
+            generate_content_for_product(comps[0], output_dir=output_dir)
+            generate_cards_for_product(comps[0], output_dir=output_dir)
+        build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+        calc = calculate_coupon_discount(float(updated_of["preco"]), cp)
+        client.answer_callback(cb_id, f"Cupom {cp['codigo']} vinculado!")
+        if calc["aplicavel"]:
+            client.send_text(
+                chat_id,
+                (
+                    f"🎟 Cupom <code>{html.escape(str(cp['codigo']))}</code> vinculado à oferta da loja "
+                    f"<b>{html.escape(str(updated_of['marketplace']))}</b>!\n"
+                    f"💰 Preço estimado com cupom: <b>{format_brl(calc['preco_com_cupom'])}</b> "
+                    f"(cheio {format_brl(updated_of['preco'])})"
+                ),
+            )
+        else:
+            motivo = calc.get("motivo_nao_aplicavel") or "regra da loja"
+            client.send_text(
+                chat_id,
+                (
+                    f"🎟 Cupom <code>{html.escape(str(cp['codigo']))}</code> vinculado à loja "
+                    f"<b>{html.escape(str(updated_of['marketplace']))}</b>, mas não aplicável ao preço atual ({html.escape(str(motivo))})."
+                ),
+            )
+        _send_product_preview(client, chat_id, pid, db_path, output_dir)
+        return
+
+    if data.startswith("rm_of_c:"):
+        raw_oid = data.split(":", 1)[1]
+        try:
+            oid = int(raw_oid)
+        except ValueError:
+            client.answer_callback(cb_id, "Oferta inválida.")
+            return
+        updated_of = atualizar_cupom_oferta(oid, None, db_path=db_path)
+        client.clear_buttons(chat_id, message_id)
+        if not updated_of:
+            client.answer_callback(cb_id, "Oferta não encontrada.")
+            return
+        pid = str(updated_of["produto_id"])
+        comps = listar_comparativos(produto_id=pid, db_path=db_path)
+        if comps and comps[0].get("ofertas"):
+            generate_content_for_product(comps[0], output_dir=output_dir)
+            generate_cards_for_product(comps[0], output_dir=output_dir)
+        build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+        client.answer_callback(cb_id, "Cupom removido da oferta!")
+        client.send_text(
+            chat_id,
+            f"🧹 Cupom removido da loja <b>{html.escape(str(updated_of['marketplace']))}</b>.",
+        )
+        _send_product_edit_panel(client, chat_id, pid, db_path)
+        return
+
+    if data.startswith("ed_done:"):
+        pid = data.split(":", 1)[1]
+        if _get_active_edit(db_path) == pid:
+            _set_active_edit(None, db_path)
+        client.clear_buttons(chat_id, message_id)
+        comps = listar_comparativos(produto_id=pid, db_path=db_path)
+        if comps and comps[0].get("ofertas"):
+            generate_content_for_product(comps[0], output_dir=output_dir)
+            generate_cards_for_product(comps[0], output_dir=output_dir)
+        build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+        client.answer_callback(cb_id, "Edição concluída!")
+        _send_product_preview(client, chat_id, pid, db_path, output_dir)
+        return
+
+    if data.startswith("rm_of:"):
+        raw_oid = data.split(":", 1)[1]
+        try:
+            oid = int(raw_oid)
+        except ValueError:
+            client.answer_callback(cb_id, "Oferta inválida.")
+            return
+        removed_of = desativar_oferta_por_id(
+            oid, limpar_historico_hoje=True, db_path=db_path
+        )
+        client.clear_buttons(chat_id, message_id)
+        if not removed_of:
+            client.answer_callback(cb_id, "Oferta já removida.")
+            return
+        pid = str(removed_of["produto_id"])
+        comps = listar_comparativos(produto_id=pid, db_path=db_path)
+        if comps and comps[0].get("ofertas"):
+            generate_content_for_product(comps[0], output_dir=output_dir)
+            generate_cards_for_product(comps[0], output_dir=output_dir)
+        build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+        client.answer_callback(cb_id, f"{removed_of['marketplace']} removida!")
+        client.send_text(
+            chat_id,
+            f"🗑 Oferta <b>{html.escape(str(removed_of['marketplace']))}</b> ({format_brl(removed_of['preco'])}) removida.",
+        )
+        _send_product_edit_panel(client, chat_id, pid, db_path)
+        return
+
+    if data.startswith("ed_sh:"):
+        pid = data.split(":", 1)[1]
+        client.answer_callback(cb_id, "Buscando na Shopee...")
+        _send_shopee_suggestions_if_missing(
+            client, chat_id, pid, draft_mode=False, db_path=db_path, allow_replace=True
+        )
+        return
+
+    if data.startswith("ed_img:"):
+        pid = data.split(":", 1)[1]
+        comps = listar_comparativos(produto_id=pid, db_path=db_path)
+        if not comps:
+            client.answer_callback(cb_id, "Produto não encontrado.")
+            return
+        comp = comps[0]
+        ofertas = comp.get("ofertas") or []
+        prio = {"Mercado Livre": 0, "Shopee": 1, "Magalu": 2, "Amazon": 3}
+        ofertas_ord = sorted(ofertas, key=lambda o: prio.get(str(o.get("marketplace")), 9))
+        nova_img: str | None = None
+        for of in ofertas_ord:
+            meta = extract_link_metadata(str(of["link_afiliado"]))
+            if meta.get("imagem_url"):
+                nova_img = str(meta["imagem_url"])
+                break
+        if not nova_img:
+            client.answer_callback(cb_id, "Foto não encontrada nos links.")
+            client.send_text(
+                chat_id,
+                "⚠️ Não encontrei foto nos links cadastrados. Envie manualmente:\n<code>Imagem: https://...</code>",
+            )
+            return
+        atualizar_imagem_produto(pid, nova_img, db_path=db_path)
+        if _get_active_edit(db_path) == pid:
+            _set_active_edit(None, db_path)
+        client.clear_buttons(chat_id, message_id)
+        comps = listar_comparativos(produto_id=pid, db_path=db_path)
+        if comps and comps[0].get("ofertas"):
+            generate_content_for_product(comps[0], output_dir=output_dir)
+            generate_cards_for_product(comps[0], output_dir=output_dir)
+        build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+        client.answer_callback(cb_id, "Foto atualizada!")
+        client.send_text(chat_id, "🖼 Foto do produto atualizada!")
+        _send_product_preview(client, chat_id, pid, db_path, output_dir)
+        return
+
     if data == "menu_del_c":
         client.answer_callback(cb_id)
         _send_delete_coupons_menu(client, chat_id, db_path)
+        return
+
+    if data == "menu_pub_c":
+        client.answer_callback(cb_id)
+        _send_publish_single_coupon_menu(client, chat_id, db_path)
+        return
+
+    if data == "menu_pend_c":
+        client.answer_callback(cb_id)
+        pendentes = listar_cupons(
+            apenas_ativos=True,
+            apenas_pendentes=True,
+            ocultar_expirados=True,
+            db_path=db_path,
+        )
+        _send_pending_coupons_triage(client, chat_id, pendentes)
+        return
+
+    if data == "preview_coupons_all":
+        client.answer_callback(cb_id)
+        cupons = listar_cupons(
+            apenas_ativos=True,
+            apenas_com_link=True,
+            ocultar_expirados=True,
+            db_path=db_path,
+        )
+        if not cupons:
+            client.send_text(chat_id, "Nenhum cupom ativo pronto para postar.")
+            return
+        digest = _format_coupons_digest(cupons)
+        client.send_text(
+            chat_id,
+            digest,
+            reply_markup={
+                "inline_keyboard": [
+                    [
+                        {
+                            "text": f"🚀 Publicar cupons no {BRAND_HANDLE}",
+                            "callback_data": "pub_coupons:todos",
+                        },
+                        {"text": "❌ Cancelar", "callback_data": "cancel:coupons"},
+                    ]
+                ]
+            },
+            disable_preview=True,
+        )
+        return
+
+    if data.startswith("lk_c:"):
+        raw_cid = data.split(":", 1)[1]
+        try:
+            cid = int(raw_cid)
+        except ValueError:
+            client.answer_callback(cb_id, "Cupom inválido.")
+            return
+        cp = obter_cupom(cid, db_path=db_path)
+        if not cp:
+            client.answer_callback(cb_id, "Cupom não encontrado.")
+            return
+        _set_active_edit(None, db_path)
+        _set_active_draft(None, db_path)
+        _set_active_coupon_action({"cupom_id": cid, "mode": "link"}, db_path)
+        client.answer_callback(cb_id)
+        obs = str(cp.get("observacoes") or "")
+        raw_link = obs.replace("LINK_ORIGEM:", "", 1).strip() if obs.startswith("LINK_ORIGEM:") else ""
+        open_hint = (
+            f'\n🔗 <a href="{html.escape(raw_link, quote=True)}">Abrir lista original</a>\n'
+            if raw_link
+            else ""
+        )
+        client.send_text(
+            chat_id,
+            (
+                f"🔗 <b>Vincular cupom <code>{html.escape(cp['codigo'])}</code></b>"
+                f"{open_hint}\n"
+                "Envie agora o seu link afiliado (ex.: <code>https://meli.la/...</code>).\n"
+                "💡 Opcional: adicione um rótulo curto após <code>|</code>, ex.:\n"
+                "<code>https://meli.la/SEU_LINK | Casa e Eletroportáteis</code>"
+            ),
+            disable_preview=True,
+        )
+        return
+
+    if data.startswith("ed_c:"):
+        raw_cid = data.split(":", 1)[1]
+        try:
+            cid = int(raw_cid)
+        except ValueError:
+            client.answer_callback(cb_id, "Cupom inválido.")
+            return
+        cp = obter_cupom(cid, db_path=db_path)
+        if not cp:
+            client.answer_callback(cb_id, "Cupom não encontrado.")
+            return
+        _set_active_edit(None, db_path)
+        _set_active_draft(None, db_path)
+        _set_active_coupon_action({"cupom_id": cid, "mode": "label"}, db_path)
+        client.answer_callback(cb_id)
+        atual = f"\nAtual: <i>{html.escape(str(cp['titulo']))}</i>" if cp.get("titulo") else ""
+        client.send_text(
+            chat_id,
+            (
+                f"✏️ <b>Rótulo para cupom <code>{html.escape(cp['codigo'])}</code></b>{atual}\n\n"
+                "Envie o texto curto (ex.: <code>Eletros selecionados</code> ou <code>Assinantes Meli+</code>), "
+                "ou envie <code>limpar</code> para remover."
+            ),
+        )
+        return
+
+    if data.startswith("prev_c:"):
+        raw_cid = data.split(":", 1)[1]
+        try:
+            cid = int(raw_cid)
+        except ValueError:
+            client.answer_callback(cb_id, "Cupom inválido.")
+            return
+        cp = obter_cupom(cid, db_path=db_path)
+        if not cp or not cp.get("ativo"):
+            client.answer_callback(cb_id, "Cupom não encontrado.")
+            return
+        client.answer_callback(cb_id)
+        _send_single_coupon_preview(client, chat_id, cp)
+        return
+
+    if data.startswith("pub_c:"):
+        raw_cid = data.split(":", 1)[1]
+        try:
+            cid = int(raw_cid)
+        except ValueError:
+            client.answer_callback(cb_id, "Cupom inválido.")
+            return
+        cp = obter_cupom(cid, db_path=db_path)
+        if not cp or not cp.get("ativo"):
+            client.answer_callback(cb_id, "Cupom não encontrado.")
+            return
+        if not classify_affiliate_link(cp.get("link"), cp.get("marketplace"))[0]:
+            client.answer_callback(cb_id, "Vincule o link afiliado antes.")
+            return
+        body, channel_kb = _format_single_coupon_post(cp)
+        env = load_env()
+        target_channel = env.get("TELEGRAM_CHAT_ID") or BRAND_HANDLE
+        try:
+            res = client.send_text(
+                target_channel,
+                body,
+                parse_mode="HTML",
+                reply_markup=channel_kb,
+                disable_preview=True,
+            )
+            msg_id = (res.get("result") or {}).get("message_id", "")
+            client.clear_buttons(chat_id, message_id)
+            client.answer_callback(cb_id, "Cupom publicado!")
+            client.send_text(
+                chat_id,
+                f"🚀 Cupom <code>{html.escape(cp['codigo'])}</code> publicado em <b>{html.escape(target_channel)}</b>! (message_id={msg_id})",
+            )
+        except Exception as exc:
+            client.answer_callback(cb_id, "Erro ao publicar cupom")
+            client.send_text(chat_id, f"❌ Falha ao publicar cupom: {html.escape(str(exc))}")
         return
 
     if data == "menu_del_camp":
@@ -1890,6 +3259,8 @@ def _handle_callback(
         removed = remover_produto(pid, db_path=db_path)
         client.clear_buttons(chat_id, message_id)
         if removed:
+            if _get_active_edit(db_path) == pid:
+                _set_active_edit(None, db_path)
             shutil.rmtree(output_dir / pid, ignore_errors=True)
             build_site_data(db_path=db_path, site_data_dir=site_data_dir)
             client.answer_callback(cb_id, "Produto excluído!")
@@ -1908,9 +3279,23 @@ def _handle_callback(
         except ValueError:
             client.answer_callback(cb_id, "Cupom inválido.")
             return
+        cp_before = obter_cupom(cid, db_path=db_path)
+        affected_pids = (
+            listar_produtos_com_cupom(cp_before["codigo"], db_path=db_path)
+            if cp_before
+            else []
+        )
         ok = desativar_cupom_por_id(cid, db_path=db_path)
+        cur_cp = _get_active_coupon_action(db_path)
+        if cur_cp and int(cur_cp.get("cupom_id") or 0) == cid:
+            _set_active_coupon_action(None, db_path)
         client.clear_buttons(chat_id, message_id)
         if ok:
+            for pid_aff in affected_pids:
+                comps_aff = listar_comparativos(produto_id=pid_aff, db_path=db_path)
+                if comps_aff and comps_aff[0].get("ofertas"):
+                    generate_content_for_product(comps_aff[0], output_dir=output_dir)
+                    generate_cards_for_product(comps_aff[0], output_dir=output_dir)
             build_site_data(db_path=db_path, site_data_dir=site_data_dir)
             client.answer_callback(cb_id, "Cupom desativado!")
             client.send_text(chat_id, "✅ Cupom desativado e removido do site local.")
@@ -1935,8 +3320,14 @@ def _handle_callback(
         return
 
     if data == "del_c_all_ok":
+        affected_pids = listar_produtos_com_cupom(db_path=db_path)
         count = desativar_todos_cupons(db_path=db_path)
         client.clear_buttons(chat_id, message_id)
+        for pid_aff in affected_pids:
+            comps_aff = listar_comparativos(produto_id=pid_aff, db_path=db_path)
+            if comps_aff and comps_aff[0].get("ofertas"):
+                generate_content_for_product(comps_aff[0], output_dir=output_dir)
+                generate_cards_for_product(comps_aff[0], output_dir=output_dir)
         build_site_data(db_path=db_path, site_data_dir=site_data_dir)
         client.answer_callback(cb_id, f"{count} desativado(s)!")
         client.send_text(chat_id, f"🧹 <b>{count}</b> cupom(ns) desativado(s).")
@@ -2012,6 +3403,11 @@ def _handle_callback(
             return
 
         pid = str(sug["produto_id"])
+        comps_before = listar_comparativos(produto_id=pid, db_path=db_path)
+        had_shopee = bool(
+            comps_before
+            and any(o.get("marketplace") == "Shopee" for o in (comps_before[0].get("ofertas") or []))
+        )
         link = item.get("offer_link") or ""
         if not link and item.get("product_link"):
             try:
@@ -2027,8 +3423,11 @@ def _handle_callback(
             marketplace="Shopee",
             preco=float(item["preco_min"]),
             link_afiliado=str(link),
+            substituir_historico_hoje=had_shopee,
             db_path=db_path,
         )
+        if _get_active_edit(db_path) == pid:
+            _set_active_edit(None, db_path)
         comps = listar_comparativos(produto_id=pid, db_path=db_path)
         if comps and not comps[0].get("imagem_url") and item.get("imagem_url"):
             upsert_produto(
@@ -2045,6 +3444,7 @@ def _handle_callback(
         client.answer_callback(cb_id, "Shopee adicionada!")
 
         active_draft = _get_active_draft(db_path)
+        has_sig_var = _has_significant_price_variation(item.get("preco_min"), item.get("preco_max"))
         if sug.get("draft_mode") and active_draft and active_draft.get("produto_id") == pid:
             _send_draft_status(client, chat_id, pid, db_path)
         else:
@@ -2053,6 +3453,19 @@ def _handle_callback(
                 generate_cards_for_product(comps[0], output_dir=output_dir)
             build_site_data(db_path=db_path, site_data_dir=site_data_dir)
             _send_product_preview(client, chat_id, pid, db_path, output_dir)
+        if has_sig_var:
+            client.send_text(
+                chat_id,
+                (
+                    f"⚠️ <b>Atenção às variações da Shopee!</b>\n"
+                    f"Esse anúncio varia de <b>{format_brl(item['preco_min'])}</b> a "
+                    f"<b>{format_brl(item['preco_max'])}</b> e foi salvo provisoriamente pelo mínimo.\n"
+                    f"Se a variação exata tiver outro preço, responda à prévia com:\n"
+                    f"<code>PRECO | {html.escape(str(link))}</code>\n"
+                    f"<i>(O /atualizar não sobrescreverá o preço manual que você definir.)</i>"
+                ),
+                disable_preview=True,
+            )
         return
 
     if data == "close_draft":
@@ -2071,9 +3484,17 @@ def _handle_callback(
     if data.startswith("cancel:"):
         if data == "cancel:pending_camp":
             _delete_pending_campaign(str(message_id), db_path)
+        elif data == "cancel:edit":
+            _set_active_edit(None, db_path)
+        elif data == "cancel:coupon":
+            _set_active_coupon_action(None, db_path)
         client.clear_buttons(chat_id, message_id)
-        client.answer_callback(cb_id, "Cancelado.")
-        client.send_text(chat_id, "❌ Ação cancelada.")
+        if data == "cancel:edit":
+            client.answer_callback(cb_id, "Edição encerrada.")
+            client.send_text(chat_id, "❌ Edição encerrada.")
+        else:
+            client.answer_callback(cb_id, "Cancelado.")
+            client.send_text(chat_id, "❌ Ação cancelada.")
         return
 
     if data.startswith("pub:"):
@@ -2100,9 +3521,15 @@ def _handle_callback(
     if data.startswith("pub_coupons:"):
         raw_filter = data.split(":", 1)[1]
         filtro = None if raw_filter == "todos" else raw_filter
-        cupons = listar_cupons(marketplace=filtro, apenas_ativos=True, db_path=db_path)
+        cupons = listar_cupons(
+            marketplace=filtro,
+            apenas_ativos=True,
+            apenas_com_link=True,
+            ocultar_expirados=True,
+            db_path=db_path,
+        )
         if not cupons:
-            client.answer_callback(cb_id, "Sem cupons ativos.")
+            client.answer_callback(cb_id, "Sem cupons ativos prontos.")
             return
         env = load_env()
         target_channel = env.get("TELEGRAM_CHAT_ID") or BRAND_HANDLE
@@ -2168,6 +3595,58 @@ def _handle_callback(
         except Exception as exc:
             client.answer_callback(cb_id, "Erro ao publicar campanha")
             client.send_text(chat_id, f"❌ Falha ao publicar campanha: {html.escape(str(exc))}")
+        return
+
+    if data.startswith("pub_top:"):
+        raw_n = data.split(":", 1)[1]
+        try:
+            n_items = max(1, min(8, int(raw_n)))
+        except ValueError:
+            n_items = 3
+        top_comps = _get_top_comparativos(n_items, db_path=db_path)
+        if not top_comps:
+            client.answer_callback(cb_id, "Sem comparativos para publicar.")
+            return
+        digest, channel_kb = _format_top_digest(top_comps, get_site_url())
+        env = load_env()
+        target_channel = env.get("TELEGRAM_CHAT_ID") or BRAND_HANDLE
+        try:
+            res = client.send_text(
+                target_channel,
+                digest,
+                parse_mode="HTML",
+                reply_markup=channel_kb,
+                disable_preview=True,
+            )
+            msg_id = (res.get("result") or {}).get("message_id", "")
+            client.clear_buttons(chat_id, message_id)
+            client.answer_callback(cb_id, f"Top {len(top_comps)} publicado!")
+            client.send_text(
+                chat_id,
+                f"🚀 Top {len(top_comps)} publicado em <b>{html.escape(target_channel)}</b>! (message_id={msg_id})",
+            )
+        except Exception as exc:
+            client.answer_callback(cb_id, "Erro ao publicar Top")
+            client.send_text(chat_id, f"❌ Falha ao publicar Top: {html.escape(str(exc))}")
+        return
+
+    if data.startswith("ref_top:"):
+        raw_n = data.split(":", 1)[1]
+        try:
+            n_items = max(1, min(8, int(raw_n)))
+        except ValueError:
+            n_items = 3
+        client.answer_callback(cb_id, "Atualizando preços...")
+        client.clear_buttons(chat_id, message_id)
+        client.send_text(chat_id, "⏳ Atualizando preços antes de montar o Top...")
+        refresh_monitored_prices(
+            force_record=False,
+            db_path=db_path,
+            output_dir=output_dir,
+            site_data_dir=site_data_dir,
+        )
+        _send_top_preview(client, chat_id, n_items, db_path)
+        return
 
 
 def process_update(
