@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-26T21:30:45+00:00",
+  "gerado_em": "2026-12-26T22:24:08+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -738,6 +738,23 @@ window.__OFERTAS_DATA__ = {
     }
   ],
   "cupons": [
+    {
+      "id": 16,
+      "marketplace": "Mercado Livre",
+      "codigo": "AVANT20OFF",
+      "desconto_texto": "20% OFF",
+      "compra_minima": null,
+      "desconto_maximo": null,
+      "validade": "31/12",
+      "link": "https://meli.la/1NxW79s",
+      "origem": "Afiliados e Criadores Mercado Livre Brasil 🇧🇷",
+      "observacoes": null,
+      "ativo": 1,
+      "criado_em": "2026-12-26T21:59:09+00:00",
+      "atualizado_em": "2026-12-26T22:09:41+00:00",
+      "titulo": "Iluminação",
+      "expira_em": "2026-12-31"
+    },
     {
       "id": 5,
       "marketplace": "Mercado Livre",
