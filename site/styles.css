@@ -138,6 +138,17 @@ a {
   background-color: var(--terracota-escura);
 }
 
+.header-nav a.nav-cta-whatsapp {
+  background-color: var(--verde);
+  border-color: var(--verde);
+  color: #ffffff;
+}
+
+.header-nav a.nav-cta-whatsapp:hover {
+  background-color: #155e40;
+  border-color: #155e40;
+}
+
 main {
   padding-block: 1.75rem 3rem;
 }

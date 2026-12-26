@@ -125,9 +125,16 @@ def _to_float(value: Any, default: float = 0.0) -> float:
         return default
 
 
+def _to_pct(value: Any) -> float:
+    raw = _to_float(value, 0.0)
+    if raw <= 0:
+        return 0.0
+    if raw <= 1.0:
+        return round(raw * 100.0, 2)
+    return round(raw, 2)
+
+
 def _normalize_offer_node(node: dict[str, Any]) -> dict[str, Any]:
-    raw_rate = _to_float(node.get("commissionRate"), 0.0)
-    comissao_pct = round(raw_rate * 100, 2) if 0 < raw_rate <= 1 else round(raw_rate, 2)
     return {
         "item_id": str(node.get("itemId") or ""),
         "shop_id": str(node.get("shopId") or ""),
@@ -135,8 +142,11 @@ def _normalize_offer_node(node: dict[str, Any]) -> dict[str, Any]:
         "nome": str(node.get("productName") or "").strip(),
         "preco_min": round(_to_float(node.get("priceMin"), 0.0), 2),
         "preco_max": round(_to_float(node.get("priceMax"), 0.0), 2),
-        "comissao_pct": comissao_pct,
+        "comissao_pct": _to_pct(node.get("commissionRate")),
+        "comissao_extra_pct": _to_pct(node.get("sellerCommissionRate")),
+        "comissao_shopee_pct": _to_pct(node.get("shopeeCommissionRate")),
         "comissao_valor": round(_to_float(node.get("commission"), 0.0), 2),
+        "desconto_pct": int(_to_float(node.get("priceDiscountRate"), 0)),
         "vendas": int(_to_float(node.get("sales"), 0)),
         "nota": round(_to_float(node.get("ratingStar"), 0.0), 2),
         "imagem_url": node.get("imageUrl") or None,
@@ -146,36 +156,302 @@ def _normalize_offer_node(node: dict[str, Any]) -> dict[str, Any]:
 
 
 def search_shopee_offers(
-    keyword: str, limit: int = 5, sort_type: int = 2
+    keyword: str,
+    limit: int = 5,
+    sort_type: int = 2,
+    is_ams_offer: bool | None = None,
 ) -> list[dict[str, Any]]:
     """Busca ofertas na Shopee Open API já retornando preço, comissão e link de afiliado."""
+    if is_ams_offer is not None:
+        query = """
+        query ProductSearch($keyword: String, $limit: Int, $sortType: Int, $isAMSOffer: Boolean) {
+          productOfferV2(keyword: $keyword, listType: 0, sortType: $sortType, isAMSOffer: $isAMSOffer, page: 1, limit: $limit) {
+            nodes {
+              itemId
+              shopId
+              shopName
+              productName
+              priceMin
+              priceMax
+              commissionRate
+              sellerCommissionRate
+              shopeeCommissionRate
+              commission
+              priceDiscountRate
+              sales
+              ratingStar
+              imageUrl
+              productLink
+              offerLink
+            }
+          }
+        }
+        """
+        variables: dict[str, Any] = {
+            "keyword": keyword,
+            "limit": int(limit),
+            "sortType": int(sort_type),
+            "isAMSOffer": bool(is_ams_offer),
+        }
+    else:
+        query = """
+        query ProductSearch($keyword: String, $limit: Int, $sortType: Int) {
+          productOfferV2(keyword: $keyword, listType: 0, sortType: $sortType, page: 1, limit: $limit) {
+            nodes {
+              itemId
+              shopId
+              shopName
+              productName
+              priceMin
+              priceMax
+              commissionRate
+              sellerCommissionRate
+              shopeeCommissionRate
+              commission
+              priceDiscountRate
+              sales
+              ratingStar
+              imageUrl
+              productLink
+              offerLink
+            }
+          }
+        }
+        """
+        variables = {
+            "keyword": keyword,
+            "limit": int(limit),
+            "sortType": int(sort_type),
+        }
+    data = _graphql_request(query, variables=variables)
+    nodes = ((data.get("productOfferV2") or {}).get("nodes")) or []
+    return [_normalize_offer_node(n) for n in nodes if isinstance(n, dict)]
+
+
+def search_shopee_extra_commission(
+    keyword: str,
+    limit: int = 8,
+    min_sales: int = 10,
+    min_rating: float = 4.5,
+) -> list[dict[str, Any]]:
+    """Busca produtos mais vendidos com Comissão Extra (AMS), priorizando vendas e nota."""
+    fetch_limit = max(25, int(limit) * 3)
+    raw = search_shopee_offers(
+        keyword,
+        limit=fetch_limit,
+        sort_type=2,
+        is_ams_offer=True,
+    )
+    valid = [
+        it
+        for it in raw
+        if float(it.get("preco_min") or 0) > 0
+        and (it.get("offer_link") or it.get("product_link"))
+    ]
+    qualified = [
+        it
+        for it in valid
+        if int(it.get("vendas") or 0) >= int(min_sales)
+        and float(it.get("nota") or 0) >= float(min_rating)
+    ]
+    qualified.sort(
+        key=lambda it: (
+            -float(it.get("comissao_extra_pct") or 0),
+            -float(it.get("comissao_pct") or 0),
+            -int(it.get("vendas") or 0),
+        )
+    )
+    if len(qualified) >= limit:
+        return qualified[:limit]
+
+    seen_ids = {it.get("item_id") or it.get("nome") for it in qualified}
+    remainder = [
+        it for it in valid if (it.get("item_id") or it.get("nome")) not in seen_ids
+    ]
+    remainder.sort(
+        key=lambda it: (
+            -int(it.get("vendas") or 0),
+            -float(it.get("comissao_extra_pct") or 0),
+            -float(it.get("comissao_pct") or 0),
+        )
+    )
+    return (qualified + remainder)[:limit]
+
+
+def _normalize_shop_node(node: dict[str, Any]) -> dict[str, Any]:
+    raw_types = node.get("shopType") or []
+    shop_types: list[int] = []
+    if isinstance(raw_types, list):
+        for t in raw_types:
+            try:
+                shop_types.append(int(t))
+            except (TypeError, ValueError):
+                continue
+    return {
+        "shop_id": str(node.get("shopId") or ""),
+        "shop_name": str(node.get("shopName") or "").strip(),
+        "comissao_pct": _to_pct(node.get("commissionRate")),
+        "nota": round(_to_float(node.get("ratingStar"), 0.0), 2),
+        "cobertura_extra_pct": _to_pct(node.get("sellerCommCoveRatio")),
+        "is_official": 1 in shop_types,
+        "shop_types": shop_types,
+        "offer_link": node.get("offerLink") or None,
+        "original_link": node.get("originalLink") or None,
+    }
+
+
+def search_shopee_shops(
+    keyword: str | None = None,
+    limit: int = 8,
+    sort_type: int = 2,
+) -> list[dict[str, Any]]:
+    """Busca lojas participantes com comissão turbinada via shopOfferV2."""
+    kw = (keyword or "").strip()
+    if kw:
+        query = """
+        query ShopSearch($keyword: String, $sortType: Int, $limit: Int) {
+          shopOfferV2(keyword: $keyword, sortType: $sortType, page: 1, limit: $limit) {
+            nodes {
+              shopId
+              shopName
+              commissionRate
+              ratingStar
+              offerLink
+              originalLink
+              shopType
+              sellerCommCoveRatio
+            }
+          }
+        }
+        """
+        variables: dict[str, Any] = {
+            "keyword": kw,
+            "sortType": int(sort_type),
+            "limit": int(limit),
+        }
+    else:
+        query = """
+        query ShopSearch($sortType: Int, $limit: Int) {
+          shopOfferV2(sortType: $sortType, page: 1, limit: $limit) {
+            nodes {
+              shopId
+              shopName
+              commissionRate
+              ratingStar
+              offerLink
+              originalLink
+              shopType
+              sellerCommCoveRatio
+            }
+          }
+        }
+        """
+        variables = {
+            "sortType": int(sort_type),
+            "limit": int(limit),
+        }
+    data = _graphql_request(query, variables=variables)
+    nodes = ((data.get("shopOfferV2") or {}).get("nodes")) or []
+    return [_normalize_shop_node(n) for n in nodes if isinstance(n, dict)]
+
+
+_SHOPEE_CAMPAIGN_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "casa": ("home", "living", "house"),
+    "cozinha": ("home", "kitchen", "living"),
+    "eletro": ("appliances", "home appliances"),
+    "eletroportateis": ("appliances", "home appliances"),
+    "eletrodomesticos": ("appliances", "home appliances"),
+    "construcao": ("construction", "home & construction", "tools"),
+    "ferramentas": ("construction", "tools"),
+    "jardim": ("garden", "home"),
+    "limpeza": ("home", "living", "appliances"),
+    "decor": ("home", "living"),
+    "decoracao": ("home", "living"),
+}
+
+_SHOPEE_HOME_KEYWORDS = (
+    "home",
+    "appliances",
+    "construction",
+    "kitchen",
+    "living",
+    "tools",
+)
+
+
+def _normalize_campaign_node(node: dict[str, Any]) -> dict[str, Any]:
+    raw_name = str(node.get("offerName") or "").strip()
+    clean_name = re.sub(r"^(?:-\s*)+", "", raw_name).strip() or raw_name
+    return {
+        "offer_name": clean_name,
+        "comissao_pct": _to_pct(node.get("commissionRate")),
+        "offer_type": int(_to_float(node.get("offerType"), 0)),
+        "offer_link": node.get("offerLink") or None,
+        "original_link": node.get("originalLink") or None,
+        "period_start": int(_to_float(node.get("periodStartTime"), 0)),
+        "period_end": int(_to_float(node.get("periodEndTime"), 0)),
+    }
+
+
+def list_shopee_campaigns(
+    filtro: str | None = None,
+    limit: int = 15,
+    only_home_niche: bool = True,
+) -> list[dict[str, Any]]:
+    """Lista campanhas e categorias da Shopee (shopeeOfferV2) com filtro local PT/EN."""
     query = """
-    query ProductSearch($keyword: String, $limit: Int, $sortType: Int) {
-      productOfferV2(keyword: $keyword, listType: 0, sortType: $sortType, page: 1, limit: $limit) {
+    query ShopeeCampaigns($limit: Int) {
+      shopeeOfferV2(sortType: 2, page: 1, limit: $limit) {
         nodes {
-          itemId
-          shopId
-          shopName
-          productName
-          priceMin
-          priceMax
+          offerName
           commissionRate
-          commission
-          sales
-          ratingStar
-          imageUrl
-          productLink
           offerLink
+          originalLink
+          offerType
+          periodStartTime
+          periodEndTime
         }
       }
     }
     """
-    data = _graphql_request(
-        query,
-        variables={"keyword": keyword, "limit": int(limit), "sortType": int(sort_type)},
-    )
-    nodes = ((data.get("productOfferV2") or {}).get("nodes")) or []
-    return [_normalize_offer_node(n) for n in nodes if isinstance(n, dict)]
+    data = _graphql_request(query, variables={"limit": 50})
+    nodes = ((data.get("shopeeOfferV2") or {}).get("nodes")) or []
+    items = [_normalize_campaign_node(n) for n in nodes if isinstance(n, dict)]
+    items.sort(key=lambda it: (0 if it["offer_type"] == 1 else 1, -it["comissao_pct"], it["offer_name"]))
+
+    filt_norm = _norm(filtro) if filtro else ""
+    if filt_norm in {"tudo", "all", "todas", "todos"}:
+        return items[:limit]
+
+    if filt_norm:
+        terms = {filt_norm}
+        for pt_key, en_vals in _SHOPEE_CAMPAIGN_SYNONYMS.items():
+            if pt_key in filt_norm:
+                terms.update(en_vals)
+        matched = [
+            it
+            for it in items
+            if any(
+                t in _norm(it["offer_name"]) or t in _norm(str(it.get("original_link") or ""))
+                for t in terms
+            )
+        ]
+        return matched[:limit]
+
+    if only_home_niche:
+        niche = [
+            it
+            for it in items
+            if it["offer_type"] == 1
+            or any(
+                kw in _norm(it["offer_name"]) or kw in _norm(str(it.get("original_link") or ""))
+                for kw in _SHOPEE_HOME_KEYWORDS
+            )
+        ]
+        if niche:
+            return niche[:limit]
+
+    return items[:limit]
 
 
 def get_shopee_product_by_id(item_id: int | str) -> dict[str, Any] | None:
@@ -198,7 +474,10 @@ def get_shopee_product_by_id(item_id: int | str) -> dict[str, Any] | None:
           priceMin
           priceMax
           commissionRate
+          sellerCommissionRate
+          shopeeCommissionRate
           commission
+          priceDiscountRate
           sales
           ratingStar
           imageUrl

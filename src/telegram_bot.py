@@ -24,7 +24,15 @@ from src.config import (
     get_site_url,
     load_env,
 )
-from src.content_gen import format_brl, generate_content_for_product
+from src.content_gen import (
+    build_whatsapp_campaign_text,
+    build_whatsapp_coupons_digest,
+    build_whatsapp_product_text,
+    build_whatsapp_single_coupon_text,
+    build_whatsapp_top_text,
+    format_brl,
+    generate_content_for_product,
+)
 from src.coupon_parser import (
     calculate_coupon_discount,
     parse_campaign_edit_payload,
@@ -74,7 +82,10 @@ from src.shopee_api import (
     find_matching_shopee_offers_detailed,
     generate_shopee_short_link,
     is_shopee_api_configured,
+    list_shopee_campaigns,
+    search_shopee_extra_commission,
     search_shopee_offers,
+    search_shopee_shops,
 )
 from src.telegram_publisher import publish_to_telegram
 
@@ -223,7 +234,7 @@ def _format_coupons_digest(
         if filtro_loja
         else "🎟 <b>Cupons ativos de hoje</b>"
     )
-    lines = [titulo, ""]
+    lines = ["#publi", titulo, ""]
 
     for cupom in cupons[:12]:
         mkt = html.escape(cupom["marketplace"])
@@ -270,7 +281,7 @@ def _format_single_coupon_post(
         if cupom.get("desconto_texto")
         else ""
     )
-    lines = [f"🎟 <b>Cupom {mkt}</b>{desc}"]
+    lines = ["#publi", f"🎟 <b>Cupom {mkt}</b>{desc}"]
     if cupom.get("titulo"):
         lines.append(f"🏷 <b>{html.escape(str(cupom['titulo']))}</b>")
     lines.append(f"🔑 Cupom: <code>{cod}</code>")
@@ -327,6 +338,9 @@ def _send_single_coupon_preview(
                     "text": f"🚀 Publicar este cupom no {BRAND_HANDLE}",
                     "callback_data": f"pub_c:{cid}",
                 }
+            ],
+            [
+                {"text": "📲 Texto p/ WhatsApp", "callback_data": f"wa_c:{cid}"},
             ],
             [
                 {"text": "✏️ Editar rótulo", "callback_data": f"ed_c:{cid}"},
@@ -462,6 +476,7 @@ def _format_top_digest(
 ) -> tuple[str, dict[str, Any]]:
     k = len(top_comps)
     lines = [
+        "#publi",
         f"🏆 <b>Top {k} maiores diferenças de preço da semana!</b>",
         "",
     ]
@@ -583,6 +598,12 @@ def _send_top_preview(
                 {
                     "text": f"🚀 Publicar Top {k} no {BRAND_HANDLE}",
                     "callback_data": f"pub_top:{k}",
+                }
+            ],
+            [
+                {
+                    "text": "📲 Texto p/ WhatsApp",
+                    "callback_data": f"wa_top:{k}",
                 }
             ],
             [
@@ -1256,7 +1277,7 @@ def _send_delete_coupons_menu(
 def _format_campaign_post(camp: dict[str, Any]) -> str:
     mkt = html.escape(str(camp.get("marketplace") or "Loja"))
     titulo = html.escape(str(camp.get("titulo") or "Campanha em oferta"))
-    lines = [f"🏪 <b>{titulo}</b>", f"🏷 {mkt}"]
+    lines = ["#publi", f"🏪 <b>{titulo}</b>", f"🏷 {mkt}"]
     if camp.get("desconto_texto"):
         lines.append(f"🔥 <b>{html.escape(str(camp['desconto_texto']))}</b>")
     if camp.get("descricao"):
@@ -1362,6 +1383,9 @@ def _send_campaign_preview(
             [{"text": "🛍 Testar link da loja", "url": str(camp["link_afiliado"])}],
             [
                 {"text": f"🚀 Publicar no {BRAND_HANDLE}", "callback_data": f"pub_camp:{cid}"},
+                {"text": "📲 Texto p/ WhatsApp", "callback_data": f"wa_camp:{cid}"},
+            ],
+            [
                 {"text": "🗑 Apagar", "callback_data": f"del_camp:{cid}"},
             ],
         ]
@@ -1632,6 +1656,12 @@ def _send_product_preview(
                     "text": "❌ Cancelar",
                     "callback_data": f"cancel:{produto_id[:50]}",
                 },
+            ],
+            [
+                {
+                    "text": "📲 Texto p/ WhatsApp",
+                    "callback_data": f"wa_p:{produto_id[:50]}",
+                }
             ],
             [
                 {
@@ -1921,7 +1951,10 @@ def _handle_admin_message(
             "/link_cupom CODIGO URL [| Rótulo] — vincular link afiliado e rótulo\n"
             "/produtos • /editar • /apagar • /publicar &lt;slug&gt; — gerenciar produtos salvos\n"
             "/top [N] — prévia e postagem do Top maiores economias da semana\n"
-            "/shopee &lt;busca&gt; • /buscar_shopee [slug] — buscar na Shopee API\n"
+            "/whatsapp [slug] — gerar texto pronto para copiar no WhatsApp\n"
+            "/shopee &lt;busca&gt; • /shopee_extra &lt;busca&gt; — buscar produtos (comissão extra)\n"
+            "/shopee_lojas [busca] • /shopee_campanhas [filtro] — lojas e campanhas Shopee API\n"
+            "/buscar_shopee [slug] — sugerir oferta Shopee para um produto\n"
             "/atualizar — atualizar preços ao vivo\n"
             "/subir_site — publicar alterações no site agora (GitHub)\n"
             "/ciclo — atualizar preços + site + GitHub\n\n"
@@ -2119,7 +2152,13 @@ def _handle_admin_message(
                         "callback_data": f"pub_coupons:{cb_key[:32]}",
                     },
                     {"text": "❌ Cancelar", "callback_data": "cancel:coupons"},
-                ]
+                ],
+                [
+                    {
+                        "text": "📲 Texto p/ WhatsApp",
+                        "callback_data": f"wa_coupons:{cb_key[:32]}",
+                    }
+                ],
             ]
         }
         client.send_text(chat_id, digest, reply_markup=keyboard, disable_preview=True)
@@ -2238,7 +2277,153 @@ def _handle_admin_message(
         _send_top_preview(client, chat_id, n_items, db_path)
         return
 
-    if low.startswith("/shopee"):
+    if re.match(r"^/whatsapp(?:@\w+)?(?:\s|$)", low):
+        parts = text.split(maxsplit=1)
+        if len(parts) < 2 or not parts[1].strip():
+            comps = [c for c in listar_comparativos(db_path=db_path) if not c["is_exemplo"]]
+            hint_slug = comps[0]["id"] if comps else "slug-do-produto"
+            client.send_text(
+                chat_id,
+                (
+                    "📲 Use: <code>/whatsapp &lt;slug&gt;</code> para receber o texto pronto para copiar no WhatsApp.\n"
+                    f"Exemplo: <code>/whatsapp {html.escape(hint_slug)}</code>\n\n"
+                    "💡 Você também pode tocar em <b>📲 Texto p/ WhatsApp</b> em qualquer prévia de produto, cupom, campanha ou Top."
+                ),
+            )
+            return
+        target_pid = parts[1].strip()
+        comps = listar_comparativos(produto_id=target_pid, db_path=db_path)
+        if not comps:
+            client.send_text(
+                chat_id,
+                f"Produto <code>{html.escape(target_pid)}</code> não encontrado. Veja os IDs em /produtos.",
+            )
+            return
+        wa_text = build_whatsapp_product_text(comps[0])
+        client.send_text(chat_id, wa_text, parse_mode=None, disable_preview=True)
+        return
+
+    if re.match(r"^/(?:shopee_extra|extra)(?:@\w+)?(?:\s|$)", low):
+        parts = text.split(maxsplit=1)
+        if len(parts) < 2 or not parts[1].strip():
+            client.send_text(
+                chat_id,
+                "Use: <code>/shopee_extra pote hermetico</code> (ou <code>/extra organizador cozinha</code>)",
+            )
+            return
+        if not is_shopee_api_configured():
+            client.send_text(
+                chat_id,
+                "⏳ Shopee Open API não configurada no arquivo <code>.env</code>.",
+            )
+            return
+        query = parts[1].strip()
+        try:
+            items = search_shopee_extra_commission(query, limit=6)
+        except Exception as exc:
+            client.send_text(chat_id, f"❌ Erro na Shopee API: {html.escape(str(exc))}")
+            return
+        if not items:
+            client.send_text(
+                chat_id,
+                f"Nenhum produto com comissão extra encontrado para <b>{html.escape(query)}</b>.",
+            )
+            return
+        lines = [f"💸 <b>Shopee Comissão Extra — {html.escape(query)}</b>", ""]
+        for it in items:
+            link = html.escape(it.get("offer_link") or it.get("product_link") or "", quote=True)
+            preco_range = _format_shopee_price_range(it.get("preco_min"), it.get("preco_max"))
+            extra_pct = float(it.get("comissao_extra_pct") or 0.0)
+            com_val = float(it.get("comissao_valor") or 0.0)
+            extra_seg = f" ({extra_pct:.1f}% extra" + (f" ≈ {format_brl(com_val)}" if com_val > 0 else "") + ")" if extra_pct > 0 else (f" (≈ {format_brl(com_val)})" if com_val > 0 else "")
+            shop_txt = f" • 🏪 {html.escape(it['shop_name'])}" if it.get("shop_name") else ""
+            lines.append(f"• <b>{html.escape(it['nome'])}</b>")
+            lines.append(
+                f"  {preco_range} | ⭐ {it['nota']:.1f} | 🛒 {it['vendas']} vendas{shop_txt}"
+            )
+            lines.append(f"  💰 Comissão: <b>{it['comissao_pct']:.1f}%</b>{html.escape(extra_seg)}")
+            if link:
+                lines.append(f'  🔗 <a href="{link}">Link de afiliado pronto</a>')
+            lines.append("")
+        client.send_text(chat_id, "\n".join(lines), disable_preview=True)
+        return
+
+    if re.match(r"^/shopee_lojas(?:@\w+)?(?:\s|$)", low):
+        parts = text.split(maxsplit=1)
+        query = parts[1].strip() if len(parts) > 1 and parts[1].strip() else "cozinha"
+        if not is_shopee_api_configured():
+            client.send_text(
+                chat_id,
+                "⏳ Shopee Open API não configurada no arquivo <code>.env</code>.",
+            )
+            return
+        try:
+            shops = search_shopee_shops(query, limit=8)
+        except Exception as exc:
+            client.send_text(chat_id, f"❌ Erro na Shopee API: {html.escape(str(exc))}")
+            return
+        if not shops:
+            client.send_text(
+                chat_id,
+                f"Nenhuma loja com comissão extra encontrada para <b>{html.escape(query)}</b>.",
+            )
+            return
+        lines = [f"🏪 <b>Lojas Shopee com comissão turbinada — {html.escape(query)}</b>", ""]
+        for sh in shops:
+            badge = " ✅ Oficial" if sh.get("is_official") else ""
+            cov = float(sh.get("cobertura_extra_pct") or 0.0)
+            cov_txt = f" | Cobertura extra: {cov:.0f}%" if cov > 0 else ""
+            link = html.escape(sh.get("offer_link") or sh.get("original_link") or "", quote=True)
+            lines.append(f"• <b>{html.escape(sh['shop_name'])}</b>{badge}")
+            lines.append(
+                f"  💰 Comissão: <b>{sh['comissao_pct']:.1f}%</b>{cov_txt} | ⭐ {sh['nota']:.1f}"
+            )
+            if link:
+                lines.append(f'  🔗 <a href="{link}">Abrir loja (link afiliado)</a>')
+            lines.append("")
+        client.send_text(chat_id, "\n".join(lines), disable_preview=True)
+        return
+
+    if re.match(r"^/shopee_campanhas(?:@\w+)?(?:\s|$)", low):
+        parts = text.split(maxsplit=1)
+        filtro = parts[1].strip() if len(parts) > 1 and parts[1].strip() else None
+        if not is_shopee_api_configured():
+            client.send_text(
+                chat_id,
+                "⏳ Shopee Open API não configurada no arquivo <code>.env</code>.",
+            )
+            return
+        try:
+            camps = list_shopee_campaigns(filtro=filtro, limit=15)
+        except Exception as exc:
+            client.send_text(chat_id, f"❌ Erro na Shopee API: {html.escape(str(exc))}")
+            return
+        if not camps:
+            client.send_text(
+                chat_id,
+                f"Nenhuma campanha/categoria Shopee encontrada para <b>{html.escape(filtro or 'casa')}</b>.\n"
+                "💡 Tente <code>/shopee_campanhas tudo</code>.",
+            )
+            return
+        titulo = (
+            f"🎯 <b>Campanhas/Categorias Shopee — {html.escape(filtro)}</b>"
+            if filtro
+            else "🎯 <b>Campanhas/Categorias Shopee (Casa &amp; Eletros)</b>"
+        )
+        lines = [titulo, ""]
+        for cp in camps:
+            tag = "🔥 Campanha" if cp.get("offer_type") == 1 else "📂 Categoria"
+            link = html.escape(cp.get("offer_link") or cp.get("original_link") or "", quote=True)
+            lines.append(
+                f"• {tag}: <b>{html.escape(cp['offer_name'])}</b> — Comissão {cp['comissao_pct']:.1f}%"
+            )
+            if link:
+                lines.append(f'  🔗 <a href="{link}">Link de afiliado pronto</a>')
+        lines.append("\n💡 Use <code>/shopee_campanhas tudo</code> para ver todas as categorias.")
+        client.send_text(chat_id, "\n".join(lines), disable_preview=True)
+        return
+
+    if re.match(r"^/shopee(?:@\w+)?(?:\s|$)", low):
         parts = text.split(maxsplit=1)
         if len(parts) < 2 or not parts[1].strip():
             client.send_text(chat_id, "Use: <code>/shopee air fryer mondial 4l</code>")
@@ -2267,10 +2452,15 @@ def _handle_admin_message(
         for it in items:
             link = html.escape(it.get("offer_link") or it.get("product_link") or "", quote=True)
             preco_range = _format_shopee_price_range(it.get("preco_min"), it.get("preco_max"))
+            extra_pct = float(it.get("comissao_extra_pct") or 0.0)
+            com_val = float(it.get("comissao_valor") or 0.0)
+            extra_seg = f" ({extra_pct:.1f}% extra" + (f" ≈ {format_brl(com_val)}" if com_val > 0 else "") + ")" if extra_pct > 0 else (f" (≈ {format_brl(com_val)})" if com_val > 0 else "")
+            shop_txt = f" | 🏪 {html.escape(it['shop_name'])}" if it.get("shop_name") else ""
             lines.append(f"• <b>{html.escape(it['nome'])}</b>")
             lines.append(
-                f"  {preco_range} | Comissão: {it['comissao_pct']:.1f}% | Vendas: {it['vendas']}"
+                f"  {preco_range} | ⭐ {it['nota']:.1f} | 🛒 {it['vendas']} vendas{shop_txt}"
             )
+            lines.append(f"  💰 Comissão: <b>{it['comissao_pct']:.1f}%</b>{html.escape(extra_seg)}")
             if link:
                 lines.append(f'  🔗 <a href="{link}">Link de afiliado pronto</a>')
             lines.append("")
@@ -3110,7 +3300,13 @@ def _handle_callback(
                             "callback_data": "pub_coupons:todos",
                         },
                         {"text": "❌ Cancelar", "callback_data": "cancel:coupons"},
-                    ]
+                    ],
+                    [
+                        {
+                            "text": "📲 Texto p/ WhatsApp",
+                            "callback_data": "wa_coupons:todos",
+                        }
+                    ],
                 ]
             },
             disable_preview=True,
@@ -3193,6 +3389,102 @@ def _handle_callback(
         _send_single_coupon_preview(client, chat_id, cp)
         return
 
+    if data.startswith("wa_p:"):
+        pid = data.split(":", 1)[1]
+        comps = listar_comparativos(produto_id=pid, db_path=db_path)
+        if not comps:
+            client.answer_callback(cb_id, "Produto não encontrado.")
+            return
+        client.answer_callback(cb_id, "Texto WhatsApp pronto para copiar!")
+        client.send_text(
+            chat_id,
+            build_whatsapp_product_text(comps[0]),
+            parse_mode=None,
+            disable_preview=True,
+        )
+        return
+
+    if data.startswith("wa_c:"):
+        raw_cid = data.split(":", 1)[1]
+        try:
+            cid = int(raw_cid)
+        except ValueError:
+            client.answer_callback(cb_id, "Cupom inválido.")
+            return
+        cp = obter_cupom(cid, db_path=db_path)
+        if not cp:
+            client.answer_callback(cb_id, "Cupom não encontrado.")
+            return
+        client.answer_callback(cb_id, "Texto WhatsApp pronto para copiar!")
+        client.send_text(
+            chat_id,
+            build_whatsapp_single_coupon_text(cp),
+            parse_mode=None,
+            disable_preview=True,
+        )
+        return
+
+    if data.startswith("wa_coupons:"):
+        raw_filter = data.split(":", 1)[1]
+        filtro = None if raw_filter == "todos" else raw_filter
+        cupons = listar_cupons(
+            marketplace=filtro,
+            apenas_ativos=True,
+            apenas_com_link=True,
+            ocultar_expirados=True,
+            db_path=db_path,
+        )
+        if not cupons:
+            client.answer_callback(cb_id, "Sem cupons ativos prontos.")
+            return
+        client.answer_callback(cb_id, "Texto WhatsApp pronto para copiar!")
+        client.send_text(
+            chat_id,
+            build_whatsapp_coupons_digest(cupons, filtro_loja=filtro),
+            parse_mode=None,
+            disable_preview=True,
+        )
+        return
+
+    if data.startswith("wa_camp:"):
+        raw_cid = data.split(":", 1)[1]
+        try:
+            cid = int(raw_cid)
+        except ValueError:
+            client.answer_callback(cb_id, "Campanha inválida.")
+            return
+        camp = obter_campanha(cid, db_path=db_path)
+        if not camp:
+            client.answer_callback(cb_id, "Campanha não encontrada.")
+            return
+        client.answer_callback(cb_id, "Texto WhatsApp pronto para copiar!")
+        client.send_text(
+            chat_id,
+            build_whatsapp_campaign_text(camp),
+            parse_mode=None,
+            disable_preview=True,
+        )
+        return
+
+    if data.startswith("wa_top:"):
+        raw_n = data.split(":", 1)[1]
+        try:
+            n_items = max(1, min(8, int(raw_n)))
+        except ValueError:
+            n_items = 3
+        top_comps = _get_top_comparativos(n_items, db_path=db_path)
+        if not top_comps:
+            client.answer_callback(cb_id, "Sem comparativos para montar Top.")
+            return
+        client.answer_callback(cb_id, "Texto WhatsApp pronto para copiar!")
+        client.send_text(
+            chat_id,
+            build_whatsapp_top_text(top_comps, get_site_url()),
+            parse_mode=None,
+            disable_preview=True,
+        )
+        return
+
     if data.startswith("pub_c:"):
         raw_cid = data.split(":", 1)[1]
         try:
@@ -3224,6 +3516,11 @@ def _handle_callback(
             client.send_text(
                 chat_id,
                 f"🚀 Cupom <code>{html.escape(cp['codigo'])}</code> publicado em <b>{html.escape(target_channel)}</b>! (message_id={msg_id})",
+                reply_markup={
+                    "inline_keyboard": [
+                        [{"text": "📲 Texto p/ WhatsApp", "callback_data": f"wa_c:{cid}"}]
+                    ]
+                },
             )
         except Exception as exc:
             client.answer_callback(cb_id, "Erro ao publicar cupom")
@@ -3512,6 +3809,16 @@ def _handle_callback(
             client.send_text(
                 chat_id,
                 f"🚀 Publicado no <b>{html.escape(res['chat_id'])}</b>! (message_id={res['message_id']})",
+                reply_markup={
+                    "inline_keyboard": [
+                        [
+                            {
+                                "text": "📲 Texto p/ WhatsApp",
+                                "callback_data": f"wa_p:{produto_id[:50]}",
+                            }
+                        ]
+                    ]
+                },
             )
         except Exception as exc:
             client.answer_callback(cb_id, "Erro ao publicar")
@@ -3547,6 +3854,16 @@ def _handle_callback(
             client.send_text(
                 chat_id,
                 f"🚀 Cupons publicados em <b>{html.escape(target_channel)}</b>! (message_id={msg_id})",
+                reply_markup={
+                    "inline_keyboard": [
+                        [
+                            {
+                                "text": "📲 Texto p/ WhatsApp",
+                                "callback_data": f"wa_coupons:{raw_filter[:32]}",
+                            }
+                        ]
+                    ]
+                },
             )
         except Exception as exc:
             client.answer_callback(cb_id, "Erro ao publicar cupons")
@@ -3591,6 +3908,11 @@ def _handle_callback(
             client.send_text(
                 chat_id,
                 f"🚀 Campanha publicada em <b>{html.escape(target_channel)}</b>! (message_id={msg_id})",
+                reply_markup={
+                    "inline_keyboard": [
+                        [{"text": "📲 Texto p/ WhatsApp", "callback_data": f"wa_camp:{cid}"}]
+                    ]
+                },
             )
         except Exception as exc:
             client.answer_callback(cb_id, "Erro ao publicar campanha")
@@ -3624,6 +3946,16 @@ def _handle_callback(
             client.send_text(
                 chat_id,
                 f"🚀 Top {len(top_comps)} publicado em <b>{html.escape(target_channel)}</b>! (message_id={msg_id})",
+                reply_markup={
+                    "inline_keyboard": [
+                        [
+                            {
+                                "text": "📲 Texto p/ WhatsApp",
+                                "callback_data": f"wa_top:{len(top_comps)}",
+                            }
+                        ]
+                    ]
+                },
             )
         except Exception as exc:
             client.answer_callback(cb_id, "Erro ao publicar Top")

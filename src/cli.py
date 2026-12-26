@@ -32,7 +32,10 @@ from src.scoring import calcular_score_comparativo
 from src.shopee_api import (
     check_shopee_api,
     generate_shopee_short_link,
+    list_shopee_campaigns,
+    search_shopee_extra_commission,
     search_shopee_offers,
+    search_shopee_shops,
 )
 from src.telegram_bot import run_bot
 from src.telegram_publisher import check_telegram_connection, publish_to_telegram
@@ -517,21 +520,73 @@ def cmd_check_gemini(_: argparse.Namespace) -> int:
 
 def cmd_shopee_search(args: argparse.Namespace) -> int:
     try:
-        items = search_shopee_offers(args.keyword, limit=args.limit)
+        if args.extra:
+            items = search_shopee_extra_commission(args.keyword, limit=args.limit)
+        else:
+            items = search_shopee_offers(args.keyword, limit=args.limit)
     except (ValueError, RuntimeError) as exc:
         print(f"[ERRO] {exc}")
         return 1
     if not items:
         print(f"Nenhuma oferta encontrada na Shopee para '{args.keyword}'.")
         return 0
-    print(f"=== SHOPEE API: {args.keyword} ({len(items)} resultado(s)) ===\n")
+    mode_lbl = " (COMISSÃO EXTRA)" if args.extra else ""
+    print(f"=== SHOPEE API{mode_lbl}: {args.keyword} ({len(items)} resultado(s)) ===\n")
     for idx, it in enumerate(items, start=1):
+        extra_pct = float(it.get("comissao_extra_pct") or 0.0)
+        com_val = float(it.get("comissao_valor") or 0.0)
+        extra_seg = ""
+        if extra_pct > 0:
+            extra_seg = f" ({extra_pct:.1f}% extra" + (f" ≈ {format_brl(com_val)}" if com_val > 0 else "") + ")"
+        elif com_val > 0:
+            extra_seg = f" (≈ {format_brl(com_val)})"
+        shop_txt = f" | Loja: {it['shop_name']}" if it.get("shop_name") else ""
         print(
-            f"{idx}. {format_brl(it['preco_min'])} | Comissão {it['comissao_pct']:.1f}% "
-            f"| Vendas: {it['vendas']} | Nota: {it['nota']:.1f}"
+            f"{idx}. {format_brl(it['preco_min'])} | Comissão {it['comissao_pct']:.1f}%{extra_seg} "
+            f"| Vendas: {it['vendas']} | Nota: {it['nota']:.1f}{shop_txt}"
         )
         print(f"   {it['nome']}")
         print(f"   Link afiliado: {it.get('offer_link') or it.get('product_link') or '—'}")
+    return 0
+
+
+def cmd_shopee_shops(args: argparse.Namespace) -> int:
+    try:
+        shops = search_shopee_shops(args.keyword, limit=args.limit)
+    except (ValueError, RuntimeError) as exc:
+        print(f"[ERRO] {exc}")
+        return 1
+    if not shops:
+        print(f"Nenhuma loja encontrada na Shopee para '{args.keyword}'.")
+        return 0
+    print(f"=== SHOPEE LOJAS: {args.keyword or 'geral'} ({len(shops)} resultado(s)) ===\n")
+    for idx, sh in enumerate(shops, start=1):
+        badge = " [OFICIAL]" if sh.get("is_official") else ""
+        cov = float(sh.get("cobertura_extra_pct") or 0.0)
+        cov_txt = f" | Cobertura extra: {cov:.0f}%" if cov > 0 else ""
+        print(
+            f"{idx}. {sh['shop_name']}{badge} | Comissão {sh['comissao_pct']:.1f}%{cov_txt} | Nota: {sh['nota']:.1f}"
+        )
+        print(f"   Link afiliado: {sh.get('offer_link') or sh.get('original_link') or '—'}")
+    return 0
+
+
+def cmd_shopee_campaigns(args: argparse.Namespace) -> int:
+    try:
+        camps = list_shopee_campaigns(filtro=args.filtro, limit=args.limit)
+    except (ValueError, RuntimeError) as exc:
+        print(f"[ERRO] {exc}")
+        return 1
+    if not camps:
+        print(f"Nenhuma campanha/categoria Shopee encontrada para '{args.filtro or 'casa'}'.")
+        return 0
+    print(f"=== SHOPEE CAMPANHAS/CATEGORIAS ({len(camps)} resultado(s)) ===\n")
+    for idx, cp in enumerate(camps, start=1):
+        tipo = "CAMPANHA" if cp.get("offer_type") == 1 else "CATEGORIA"
+        print(
+            f"{idx}. [{tipo}] {cp['offer_name']} | Comissão {cp['comissao_pct']:.1f}%"
+        )
+        print(f"   Link afiliado: {cp.get('offer_link') or cp.get('original_link') or '—'}")
     return 0
 
 
@@ -745,7 +800,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_sh_search.add_argument("keyword", help="Termo de busca (ex.: 'air fryer mondial')")
     p_sh_search.add_argument("--limit", type=int, default=5, help="Quantidade de resultados")
+    p_sh_search.add_argument(
+        "--extra",
+        action="store_true",
+        help="Filtra e prioriza mais vendidos com Comissão Extra (AMS)",
+    )
     p_sh_search.set_defaults(func=cmd_shopee_search)
+
+    p_sh_shops = sub.add_parser(
+        "shopee-shops",
+        help="Busca lojas Shopee com comissão turbinada (shopOfferV2)",
+    )
+    p_sh_shops.add_argument("keyword", nargs="?", default="cozinha", help="Termo de busca (padrão: cozinha)")
+    p_sh_shops.add_argument("--limit", type=int, default=8, help="Quantidade de lojas")
+    p_sh_shops.set_defaults(func=cmd_shopee_shops)
+
+    p_sh_camps = sub.add_parser(
+        "shopee-campaigns",
+        help="Lista campanhas e categorias da Shopee (shopeeOfferV2)",
+    )
+    p_sh_camps.add_argument("filtro", nargs="?", default=None, help="Filtro opcional (ex.: casa, eletro, tudo)")
+    p_sh_camps.add_argument("--limit", type=int, default=15, help="Quantidade de resultados")
+    p_sh_camps.set_defaults(func=cmd_shopee_campaigns)
 
     p_sh_link = sub.add_parser(
         "shopee-shortlink",

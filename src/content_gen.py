@@ -8,6 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from src.config import BRAND_HANDLE, BRAND_NAME, OUTPUT_DIR, TELEGRAM_URL, get_site_url
+from src.link_extractor import classify_affiliate_link
+
+_WA_TOP_MEDALS = ("🥇", "🥈", "🥉", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣")
 
 
 def format_brl(value: float | int | None) -> str:
@@ -73,6 +76,7 @@ def _build_telegram_html(comp: dict[str, Any], site_url: str) -> str:
         lines.append("⚠️ <b>[EXEMPLO - ATUALIZAR PREÇOS E LINKS ANTES DE POSTAR]</b>")
         lines.append("")
 
+    lines.append("#publi")
     nome = html.escape(comp["nome"])
     lines.append(f"🏠 <b>{nome}</b>")
     lines.append("")
@@ -176,6 +180,7 @@ def _build_whatsapp_text(comp: dict[str, Any], site_url: str) -> str:
         lines.append("⚠️ *[EXEMPLO - ATUALIZAR PREÇOS E LINKS ANTES DE POSTAR]*")
         lines.append("")
 
+    lines.append("#publi")
     lines.append(f"🏠 *{comp['nome']}*")
     if comp.get("destaque"):
         lines.append(f"🔥 _{comp['destaque']}_")
@@ -186,9 +191,10 @@ def _build_whatsapp_text(comp: dict[str, Any], site_url: str) -> str:
     if melhor:
         eff_best = _effective_price(melhor)
         ci_best = _applied_coupon(melhor)
+        prep_best = "no" if melhor["marketplace"] == "Mercado Livre" else "na"
         if ci_best:
             lines.append(
-                f"✅ *Menor preço estimado:* {format_brl(eff_best)} na *{melhor['marketplace']}* "
+                f"✅ *Menor preço estimado:* {format_brl(eff_best)} {prep_best} *{melhor['marketplace']}* "
                 f"(com cupom • cheio {format_brl(melhor['preco'])})"
             )
             rules_c = _format_coupon_rules_short(ci_best)
@@ -197,7 +203,7 @@ def _build_whatsapp_text(comp: dict[str, Any], site_url: str) -> str:
             lines.append(f"🎟 *Cupom:* `{ci_best['codigo']}`{desc_c}{rules_txt}")
         else:
             lines.append(
-                f"✅ *Menor preço hoje:* {format_brl(eff_best)} na *{melhor['marketplace']}*"
+                f"✅ *Menor preço hoje:* {format_brl(eff_best)} {prep_best} *{melhor['marketplace']}*"
             )
             if melhor.get("cupom"):
                 lines.append(f"🎟 *Cupom:* `{melhor['cupom']}`")
@@ -252,6 +258,7 @@ def _build_social_caption(comp: dict[str, Any]) -> str:
         lines.append("[EXEMPLO - ATUALIZAR DADOS REAIS ANTES DE POSTAR]")
         lines.append("")
 
+    lines.append("#publi")
     if melhor and comp.get("economia_reais", 0) > 0:
         lines.append(
             f"A diferença de preço do {comp['nome']} hoje chega a {format_brl(comp['economia_reais'])}! 👀"
@@ -361,6 +368,7 @@ def _build_video_script(comp: dict[str, Any]) -> str:
 {aviso}**Produto:** {nome}
 **Duração alvo:** 25 a 35 segundos
 **Formato sugerido:** Fundo com `card_story.png` ou gravação de tela do comparador + voz direta
+**Conformidade:** exibir `#publi` visível desde 0s e ativar o selo nativo de conteúdo gerado por IA quando usar o personagem Zé Buscador.
 
 ---
 
@@ -381,6 +389,170 @@ def _build_video_script(comp: dict[str, Any]) -> str:
 ## 25s–30s | Chamada para Ação (CTA)
 > "Todos os links comparados estão no link da bio e no canal **{BRAND_HANDLE}** no Telegram. Salva esse vídeo para não pagar mais caro depois!"
 """
+
+
+def build_whatsapp_product_text(
+    comp: dict[str, Any], site_url: str | None = None
+) -> str:
+    """Retorna texto formatado pronto para colar no WhatsApp para um produto/comparativo."""
+    return _build_whatsapp_text(comp, site_url or get_site_url())
+
+
+def build_whatsapp_single_coupon_text(cupom: dict[str, Any]) -> str:
+    """Retorna texto formatado pronto para colar no WhatsApp para um único cupom."""
+    mkt = str(cupom.get("marketplace") or "Loja")
+    cod = str(cupom["codigo"])
+    desc = f" — *{cupom['desconto_texto']}*" if cupom.get("desconto_texto") else ""
+    lines = ["#publi", f"🎟 *Cupom {mkt}*{desc}"]
+    if cupom.get("titulo"):
+        lines.append(f"🏷 *{cupom['titulo']}*")
+    lines.append(f"🔑 *Cupom:* `{cod}`")
+
+    rules = _format_coupon_rules_short(cupom)
+    if rules:
+        lines.append(f"📌 {rules}")
+    else:
+        lines.append("📌 Aplicável na lista de produtos elegíveis.")
+
+    lines.append(
+        "💡 _Copie o código acima e cole na área de cupons do carrinho antes de finalizar para garantir o desconto!_"
+    )
+
+    link = str(cupom.get("link") or "").strip()
+    is_aff, _ = classify_affiliate_link(link, cupom.get("marketplace"))
+    if link and is_aff:
+        lines.append("")
+        lines.append(f"🛍 *Ver produtos elegíveis ({mkt}):*\n👉 {link}")
+
+    lines.append("")
+    lines.append(
+        f"_{BRAND_NAME} ({BRAND_HANDLE}) • Links de afiliado. Regras, lista elegível e estoque sujeitos à loja._"
+    )
+    return "\n".join(lines)
+
+
+def build_whatsapp_coupons_digest(
+    cupons: list[dict[str, Any]], filtro_loja: str | None = None
+) -> str:
+    """Retorna resumo de cupons ativos formatado para WhatsApp."""
+    titulo = (
+        f"🎟 *Cupons ativos — {filtro_loja}*"
+        if filtro_loja
+        else "🎟 *Cupons ativos de hoje*"
+    )
+    lines = ["#publi", titulo, ""]
+
+    for cupom in cupons[:12]:
+        mkt = str(cupom.get("marketplace") or "Loja")
+        cod = str(cupom["codigo"])
+        desc = f" 👉 *{cupom['desconto_texto']}*" if cupom.get("desconto_texto") else ""
+        lines.append(f"🏷 *{mkt}* | `{cod}`{desc}")
+        if cupom.get("titulo"):
+            lines.append(f"📌 {cupom['titulo']}")
+
+        rules = _format_coupon_rules_short(cupom)
+        if rules:
+            lines.append(rules)
+
+        link = str(cupom.get("link") or "").strip()
+        is_aff, _ = classify_affiliate_link(link, cupom.get("marketplace"))
+        if link and is_aff:
+            lines.append(f"👉 {link}")
+        lines.append("")
+
+    lines.append(
+        "💡 _Copie o código acima e cole na área de cupons do carrinho antes de finalizar para garantir o desconto!_"
+    )
+    lines.append(
+        f"_{BRAND_NAME} ({BRAND_HANDLE}) • Links de afiliado. Regras, lista elegível e estoque sujeitos à loja._"
+    )
+    return "\n".join(lines)
+
+
+def build_whatsapp_campaign_text(camp: dict[str, Any]) -> str:
+    """Retorna texto formatado pronto para colar no WhatsApp para campanha de loja."""
+    mkt = str(camp.get("marketplace") or "Loja")
+    titulo = str(camp.get("titulo") or "Campanha em oferta")
+    lines = ["#publi", f"🏪 *{titulo}*", f"🏷 *{mkt}*"]
+    if camp.get("desconto_texto"):
+        lines.append(f"🔥 *{camp['desconto_texto']}*")
+    if camp.get("descricao"):
+        lines.append(str(camp["descricao"]))
+    if camp.get("cupom"):
+        lines.append(f"🎟 *Cupom:* `{camp['cupom']}`")
+    if camp.get("validade"):
+        lines.append(f"⏳ Válido até: {camp['validade']}")
+    link = str(camp.get("link_afiliado") or "").strip()
+    if link:
+        lines.append("")
+        lines.append(f"👉 {link}")
+    lines.append("")
+    lines.append(
+        f"_{BRAND_NAME} ({BRAND_HANDLE}) • Links de afiliado. Estoque e preços sujeitos à loja._"
+    )
+    return "\n".join(lines)
+
+
+def build_whatsapp_top_text(
+    top_comps: list[dict[str, Any]], site_url: str | None = None
+) -> str:
+    """Retorna ranking Top N formatado pronto para colar no WhatsApp."""
+    url_site = site_url or get_site_url()
+    k = len(top_comps)
+    lines = [
+        "#publi",
+        f"🏆 *Top {k} maiores diferenças de preço da semana!*",
+        "",
+    ]
+
+    for idx, comp in enumerate(top_comps):
+        medal = _WA_TOP_MEDALS[idx] if idx < len(_WA_TOP_MEDALS) else f"{idx + 1}."
+        ofertas = comp.get("ofertas") or []
+        melhor = comp.get("melhor_oferta") or (ofertas[0] if ofertas else None)
+        if not melhor:
+            continue
+
+        nome_raw = str(comp.get("nome") or "")
+        econ = format_brl(comp.get("economia_reais"))
+        pct = float(comp.get("economia_pct") or 0.0)
+
+        lines.append(f"{medal} *{nome_raw}*")
+        lines.append(f"💰 Economia de *{econ} ({pct:.0f}%)*")
+
+        eff_best = _effective_price(melhor)
+        ci_best = _applied_coupon(melhor)
+        obs_best = f" _{melhor['frete_info']}_" if melhor.get("frete_info") else ""
+        if ci_best:
+            cup_best = f" • de {format_brl(melhor['preco'])} c/ cupom `{ci_best['codigo']}`"
+        elif melhor.get("cupom"):
+            cup_best = f" • cupom `{melhor['cupom']}`"
+        else:
+            cup_best = ""
+        lines.append(f"✅ *{melhor['marketplace']}:* {format_brl(eff_best)}{obs_best}{cup_best}")
+
+        for of in ofertas[1:]:
+            eff_of = _effective_price(of)
+            obs_other = f" _{of['frete_info']}_" if of.get("frete_info") else ""
+            ci_of = _applied_coupon(of)
+            cup_of = f" • c/ cupom `{ci_of['codigo']}`" if ci_of else ""
+            lines.append(f"▫️ {of['marketplace']}: {format_brl(eff_of)}{obs_other}{cup_of}")
+
+        best_link = str(melhor.get("link_afiliado") or "")
+        is_aff, _ = classify_affiliate_link(best_link, melhor.get("marketplace"))
+        if is_aff:
+            lines.append(f"👉 {best_link}")
+        lines.append("")
+
+    lines.append(
+        "💡 *Comparativo pelo preço cheio* — ao abrir a loja, ainda podem entrar descontos pela forma de pagamento e cupons!"
+    )
+    if url_site:
+        lines.append(f"🌐 Ver todos os comparativos: {url_site}")
+    lines.append("")
+    lines.append(
+        f"_{BRAND_NAME} ({BRAND_HANDLE}) • Links de afiliado. Preços e estoques sujeitos a alteração pelas lojas._"
+    )
+    return "\n".join(lines)
 
 
 def generate_content_for_product(

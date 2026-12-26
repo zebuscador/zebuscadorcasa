@@ -5,6 +5,7 @@ Operação enxuta e de custo **R$ 0** para garimpar ofertas reais e cupons, comp
 - **Site comparador público:** https://zebuscador.github.io/zebuscadorcasa/
 - **Repositório GitHub:** https://github.com/zebuscador/zebuscadorcasa
 - **Canal Telegram:** https://t.me/zebuscadorcasa
+- **Canal WhatsApp:** https://whatsapp.com/channel/0029VbEXmamJkK7Dyl9bg30i
 - **Guia completo da marca e decisões atuais:** [brand/GUIA_MARCA.md](brand/GUIA_MARCA.md)
 - **Ficha oficial do personagem Zé Buscador:** [brand/personagem/FICHA_ZE_BUSCADOR.md](brand/personagem/FICHA_ZE_BUSCADOR.md)
 - **Identificação publicitária (CONAR / CDC Art. 36):** [docs/IDENTIFICACAO_CONTEUDO_PUBLICITARIO.md](docs/IDENTIFICACAO_CONTEUDO_PUBLICITARIO.md)
@@ -21,10 +22,10 @@ Operação enxuta e de custo **R$ 0** para garimpar ofertas reais e cupons, comp
   - `browser_researcher.py` — pesquisa assistida via Chrome/Edge local (`Playwright`) com respeito a bloqueios anti-bot
   - `coupon_parser.py` — parser de cupons encaminhados (Telegram ML/Shopee e WhatsApp Magalu) com validade ISO (`expira_em`) e cálculo de desconto (`calculate_coupon_discount`), mensagens rápidas de ofertas, campanhas de loja (`/loja`), detecção automática de anúncios encaminhados sem cupom e edição (`parse_store_campaign_message`, `parse_forwarded_campaign_message`, `parse_campaign_edit_payload`)
   - `price_updater.py` — atualização diária de preços monitoráveis, gravação automática de histórico e proteção de preços manuais de variação da Shopee (`variacoes_manuais`)
-  - `shopee_api.py` — cliente oficial plug-and-play da Shopee Affiliate Open API (GraphQL Brasil), busca inteligente Marca + SKU com espaço, retry automático (`error [10000]: System Error`), conversão automática de links (`convert_shopee_url_to_affiliate`) e diagnóstico detalhado
+  - `shopee_api.py` — cliente oficial plug-and-play da Shopee Affiliate Open API (GraphQL Brasil), busca inteligente Marca + SKU com espaço, garimpo de Comissão Extra (`search_shopee_extra_commission`), lojas com comissão turbinada (`shopOfferV2`), campanhas/categorias (`shopeeOfferV2`), retry automático (`error [10000]: System Error`), conversão automática de links (`convert_shopee_url_to_affiliate`) e diagnóstico detalhado
   - `ai_matcher.py` — auditoria multimodal via Google Gemini API (`google-genai`) com texto + foto e JSON estruturado para confirmar correspondência exata de produto na Shopee (opcional via `GEMINI_API_KEY`)
-  - `card_gen.py`, `content_gen.py` — gera `card_telegram.png` em alta resolução (`2400×1350`, upgrade de fotos ML `-P.webp` → `-F.webp`, preço riscado quando há cupom aplicado), `card_feed.png` (4:5), `card_story.png` (9:16), mensagens e roteiro de vídeo
-  - `telegram_publisher.py`, `telegram_bot.py` — publicador no canal com botões inline e assistente privado (`@zebuscadorcasabot`) travado por `TELEGRAM_ADMIN_USER_ID`, com edição de produtos (`/editar`), triagem/publicação individual de cupons e vínculo produto ↔ cupom em 1 clique (filtrado por loja e link afiliado), avisos de variação Shopee, campanhas de loja (`/loja`, `/lojas`, `/editar_loja`, `/apagar_lojas`, Reply), `/top [N]`, `/buscar_shopee`, `/subir_site`, `/ciclo` com `git_push=True`, logs no terminal/chat e `/ajuda` com exemplos
+  - `card_gen.py`, `content_gen.py` — gera `card_telegram.png` em alta resolução (`2400×1350`, upgrade de fotos ML `-P.webp` → `-F.webp`, preço riscado quando há cupom aplicado), `card_feed.png` (4:5), `card_story.png` (9:16), mensagens com `#publi` no início, roteiro de vídeo e textos prontos para WhatsApp (produto, cupom, resumo de cupons, campanha e Top)
+  - `telegram_publisher.py`, `telegram_bot.py` — publicador no canal com botões inline e assistente privado (`@zebuscadorcasabot`) travado por `TELEGRAM_ADMIN_USER_ID`, com edição de produtos (`/editar`), triagem/publicação individual de cupons e vínculo produto ↔ cupom em 1 clique (filtrado por loja e link afiliado), avisos de variação Shopee, campanhas de loja (`/loja`, `/lojas`, `/editar_loja`, `/apagar_lojas`, Reply), `/top [N]`, botão **📲 Texto p/ WhatsApp** nas prévias/confirmações (`/whatsapp`), `/shopee_extra`, `/shopee_lojas`, `/shopee_campanhas`, `/buscar_shopee`, `/subir_site`, `/ciclo` com `git_push=True`, logs no terminal/chat e `/ajuda` com exemplos
   - `build_site.py`, `pipeline.py`, `cli.py` — exportação segura do site (sanitizando links genéricos e cupons expirados), ciclo diário completo (`run-cycle`), `publish_site_to_github` (commit/push de `site/`) e CLI unificada
 - `site/` — comparador estático com fotos dos produtos (upgrade HD + fallback), expiração automática client-side de cupons, ordenação por maior economia (incluindo cupom em 1 loja) e 3 seções dinâmicas (**Comparativos do dia**, **Lojas e campanhas em oferta** e **Cupons ativos do dia**) publicado automaticamente via `.github/workflows/pages.yml` (jobs separados `build` + `deploy` em Node.js 24)
 - `scripts/` — utilitários Windows (`iniciar_bot.bat` recomendado para atalho, `iniciar_bot.ps1` e `instalar_agendamento.ps1`)
@@ -66,7 +67,7 @@ No chat privado do `@zebuscadorcasabot` (travado pelo `TELEGRAM_ADMIN_USER_ID` d
 - **Encaminhe ou cole mensagens de cupom** (ML, Shopee, WhatsApp Magalu) → salva automaticamente no SQLite. Links genéricos (`bit.ly`) são **bloqueados** de vazar para o canal/site (use `/link_cupom CODIGO https://meli.la/...` para plugar seu link do ML; links da Shopee são convertidos automaticamente pela API).
 - **Encaminhe anúncios de promoção de loja inteira sem cupom** (ex.: WAP) ou use `/loja Título | Desconto | https://meli.la/...` → o bot extrai o texto completo do anúncio, bloqueia `bit.ly` e finaliza ao responder (Reply) com o seu `meli.la/...`, permitindo publicar no Telegram e exibir no site (e editar depois via Reply ou `/editar_loja`).
 - **Envie links de produto juntos ou 1 por vez:** cole todas as lojas na mesma mensagem, ou use `/novo [categoria]` para mandar uma loja por vez e `/fechar` ao terminar, ou **Responda (Reply)** à prévia de um produto já salvo com outro link para juntar tudo no mesmo comparativo. Ao enviar um link do Mercado Livre ou Magalu sem Shopee, o bot busca opções correspondentes na **Shopee Open API** com link `Ver oferta na Shopee` e botão de adicionar em **1 clique**.
-- **Comandos no chat:** `/ajuda`, `/novo`, `/fechar`, `/cancelar`, `/loja`, `/lojas`, `/editar_loja`, `/apagar_lojas`, `/cupons`, `/link_cupom`, `/postar_cupom [CODIGO]`, `/postar_cupons [ml|shopee|magalu]`, `/apagar_cupons`, `/produtos`, `/editar`, `/apagar`, `/publicar <slug>`, `/top [N]`, `/shopee <busca>`, `/buscar_shopee [slug]`, `/atualizar`, `/subir_site`, `/ciclo`, `/meu_id`.
+- **Comandos no chat:** `/ajuda`, `/novo`, `/fechar`, `/cancelar`, `/loja`, `/lojas`, `/editar_loja`, `/apagar_lojas`, `/cupons`, `/link_cupom`, `/postar_cupom [CODIGO]`, `/postar_cupons [ml|shopee|magalu]`, `/apagar_cupons`, `/produtos`, `/editar`, `/apagar`, `/publicar <slug>`, `/top [N]`, `/whatsapp [slug]`, `/shopee <busca>`, `/shopee_extra <busca>`, `/shopee_lojas [busca]`, `/shopee_campanhas [filtro]`, `/buscar_shopee [slug]`, `/atualizar`, `/subir_site`, `/ciclo`, `/meu_id`.
 
 ### 2. Comandos Principais da CLI
 
@@ -90,6 +91,9 @@ No chat privado do `@zebuscadorcasabot` (travado pelo `TELEGRAM_ADMIN_USER_ID` d
 .venv\Scripts\python.exe -m src.cli check-shopee
 .venv\Scripts\python.exe -m src.cli check-gemini
 .venv\Scripts\python.exe -m src.cli shopee-search "air fryer mondial"
+.venv\Scripts\python.exe -m src.cli shopee-search "pote hermetico" --extra --limit 8
+.venv\Scripts\python.exe -m src.cli shopee-shops "cozinha" --limit 8
+.venv\Scripts\python.exe -m src.cli shopee-campaigns
 .venv\Scripts\python.exe -m src.cli shopee-shortlink "https://shopee.com.br/..."
 ```
 

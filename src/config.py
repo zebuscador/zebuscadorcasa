@@ -18,6 +18,7 @@ BRAND_NAME = "Zé Buscador Casa"
 BRAND_HANDLE = "@zebuscadorcasa"
 BRAND_EMAIL = "zebuscador@gmail.com"
 TELEGRAM_URL = "https://t.me/zebuscadorcasa"
+WHATSAPP_URL = "https://whatsapp.com/channel/0029VbEXmamJkK7Dyl9bg30i"
 DEFAULT_SITE_URL = "https://zebuscador.github.io/zebuscadorcasa/"
 BRAND_ICON_PATH = BASE_DIR / "brand" / "avatars" / "avatar_icone.png"
 

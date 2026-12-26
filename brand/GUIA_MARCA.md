@@ -17,6 +17,8 @@
 - **Instagram (`@zebuscadorcasa`):** conta profissional **Creator**, nome `Zé Buscador | Casa, Cozinha e Eletros`, bio configurada (sem nomes de marketplaces) e link apontando para `https://t.me/zebuscadorcasa`.
 - **TikTok (`@zebuscadorcasa`):** bio configurada; Display Name atual `Zebuscadorcasa` (aguardando janela de 7 dias para alterar para `Zé Buscador Casa`).
 - **Canal Público do Telegram (`@zebuscadorcasa`):** criado em `t.me/zebuscadorcasa` com ícone oficial, bio configurada e mensagem de boas-vindas fixada.
+- **Canal do WhatsApp:** criado em `https://whatsapp.com/channel/0029VbEXmamJkK7Dyl9bg30i` com ícone oficial, descrição configurada e primeira mensagem de boas-vindas publicada.
+- **Banner OpenGraph do site (`site/assets/og-banner.jpg`):** imagem `1200×630` gerada e configurada com meta tags `og:image` / `twitter:card` no `site/index.html` + botão **Entrar no WhatsApp** no cabeçalho do site comparador.
 - **Programas de Afiliados & Canais de Origem (Etapa 1 em andamento):**
   - **Mercado Livre:** e-mail principal atualizado para `zebuscador@gmail.com` e conectado ao Instagram Creator `@zebuscadorcasa`; URL social mantida como `jfelix` (suporte confirmou não ser alterável no mesmo CPF). Canal oficial de afiliados/cupons no Telegram monitorado (`-2098480505`).
   - **Shopee:** conta criada com `zebuscador@gmail.com` + **Shopee Affiliate Open API ATIVA e validada** no `.env` (`check-shopee`, `shopee-search`, `shopee-shortlink`, preço/foto automáticos via link, `/shopee` no bot e atualização diária no `run-cycle`); canais oficiais de nicho no Telegram adicionados.
@@ -33,6 +35,7 @@
     - **Campanhas de loja inteira / vitrine:** `/loja`, `/lojas`, `/editar_loja` (ou **Reply** na prévia da campanha) e `/apagar_lojas`, além de detecção automática de anúncios encaminhados sem cupom preservando o texto criativo completo (com finalização por Reply enviando o `meli.la/...`).
     - **Resumo semanal automático:** comando `/top [N]` (`/resumo`, `/ranking`) gera prévia e posta o ranking das maiores economias com botões inline e opção de atualizar preços antes de publicar.
     - **Publicação direta do Telegram para o site:** `/subir_site` (publica toda a pasta `site/` no GitHub na hora sem rechecar preços) e `/ciclo` (atualiza preços + regera site + `git_push=True`); `/ajuda` inclui exemplos prontos para copiar.
+    - **Conformidade `#publi` + Copy pronta pro WhatsApp + Garimpo Shopee turbinado (26/12/2026):** todas as mensagens automáticas (Telegram, WhatsApp, legendas sociais, cupons, campanhas e Top semanal) agora começam com `#publi` logo na primeira linha (e roteiros de vídeo lembram `#publi` desde 0s + selo nativo de IA). Botão **📲 Texto p/ WhatsApp** adicionado nas prévias e confirmações de publicação (envia texto puro com formatação nativa do WhatsApp sem limpar os botões da prévia) + comando `/whatsapp [slug]`. Na Shopee Open API, adicionados `/shopee_extra` (`/extra`), `/shopee_lojas` (`shopOfferV2`) e `/shopee_campanhas` (`shopeeOfferV2`), além de detalhamento de comissão extra e ganho estimado em `R$` no `/shopee`.
   - **Normalização de preços & aviso padronizado:** comparativo normalizado pelo **preço cheio** (no Mercado Livre, o valor no Pix vai como observação em `frete_info`), com o aviso *"Comparativo pelo preço cheio — ao abrir a loja, ainda podem entrar descontos pela forma de pagamento e cupons!"* no site, nos posts do Telegram e na mensagem fixada.
   - **Padrão visual aprovado para Telegram e redes:** `card_telegram.png` em alta resolução (**`2400×1350`**, 2×), upgrade automático de fotos do ML (`-P.webp` → `-F.webp`), preço cheio riscado (`de R$ ...`) quando há cupom aplicado, legenda limpa em blocos e botões inline clicáveis (`inline_keyboard`).
   - **Site Comparador NO AR no GitHub Pages (`https://zebuscador.github.io/zebuscadorcasa/`):**
@@ -63,11 +66,10 @@
 ### Próximos passos (organizado para continuar em novo chat)
 1. **Estudar como funcionam os cupons na Shopee** e definir o melhor formato de curadoria para o marketplace (já que a API não retorna cupons).
 2. **Validar / produzir os primeiros conteúdos com o Zé Buscador** (poses extras se necessário: chocado, comemorando cupom, apontando para Sticker de Link; primeiro Reels/TikTok híbrido `"Achado do Galpão"`).
-3. **Criar Grupo/Comunidade de Avisos no WhatsApp** e adicionar os links do **Site Comparador** (`https://zebuscador.github.io/zebuscadorcasa/`), **WhatsApp** e **Telegram** na bio do Instagram `@zebuscadorcasa`.
-4. **Conformidade ([docs/IDENTIFICACAO_CONTEUDO_PUBLICITARIO.md](docs/IDENTIFICACAO_CONTEUDO_PUBLICITARIO.md)):** revisar legendas e textos automáticos (`src/content_gen.py` e `src/telegram_bot.py`) para posicionar `#publi` / identificação publicitária logo no **início** das publicações (CONAR / CDC Art. 36) + lembrar de marcar o selo nativo de IA nos posts do personagem.
+3. **Finalizar divulgação do Canal do WhatsApp e links na bio:** o Canal do WhatsApp já está criado (`https://whatsapp.com/channel/0029VbEXmamJkK7Dyl9bg30i`); publicar a atualização da pasta `site/` no GitHub Pages (com o banner OpenGraph `1200×630`) e adicionar os links do **WhatsApp**, **Site Comparador** e **Telegram** na bio do Instagram `@zebuscadorcasa` e TikTok.
+4. **Conformidade ([docs/IDENTIFICACAO_CONTEUDO_PUBLICITARIO.md](docs/IDENTIFICACAO_CONTEUDO_PUBLICITARIO.md)):** `#publi` já está posicionado no início de todas as legendas e textos automáticos (`src/content_gen.py` e `src/telegram_bot.py`) — lembrar de marcar o selo nativo **"Conteúdo gerado por IA"** nos posts do personagem nas redes sociais.
 5. **Amazon Associados (Etapa 2):** com os 13+ produtos reais já cadastrados e o site no ar, solicitar aprovação quando achar oportuno.
 6. **Backlog técnico futuro (após consolidar operação e catálogo):**
-   - Garimpar campanhas (`shopeeOfferV2`) e lojas com comissão turbinada (`shopOfferV2`) direto pela Shopee Affiliate Open API.
    - Implementar a próxima etapa planejada em [docs/PROXIMA_ETAPA_CONCIERGE_E_RADAR.md](docs/PROXIMA_ETAPA_CONCIERGE_E_RADAR.md) (Bot Concierge de pedidos + Radar diário de Mais Vendidos).
 7. *(Opcional)* Ativar agendamento diário no Windows (`scripts/instalar_agendamento.ps1`).
 8. *(Opcional)* Ajustar layout/exibição da seção **"Lojas e campanhas em oferta"** no site conforme resultados dos primeiros testes reais.
@@ -99,6 +101,41 @@
 🔎 Comparo e monitoro preços nas maiores lojas
 👇 Ofertas verificadas do dia
 ```
+
+### Canal do WhatsApp (`https://whatsapp.com/channel/0029VbEXmamJkK7Dyl9bg30i`)
+- **Nome do Canal:** `Zé Buscador Casa | Ofertas & Cupons`
+- **Link oficial:** `https://whatsapp.com/channel/0029VbEXmamJkK7Dyl9bg30i`
+- **Formato:** Canal oficial do WhatsApp (apenas administradores enviam mensagens — sem spam e mantendo o foco nas ofertas).
+- **Descrição:**
+```text
+🏠 Casa, Cozinha & Eletroportáteis no menor preço REAL!
+🔎 Comparamos e monitoramos preços nas maiores lojas do Brasil.
+🎟 Cupons ativos, quedas de preço e achados selecionados (4 a 6 alertas por dia, sem enxurrada).
+🔇 Grupo silencioso: só admins postam.
+⚠️ #publi • Links de afiliado. Você não paga nada a mais por isso.
+```
+- **Mensagem de boas-vindas fixada:**
+```text
+Bem-vindo(a) ao Zé Buscador Casa! 🏠🔎
+
+Aqui não tem metralhadora de link aleatório:
+✅ Selecionamos de 4 a 6 ofertas realmente boas por dia (Casa, Cozinha & Eletroportáteis)
+✅ Comparamos o mesmo produto nas maiores lojas e monitoramos o histórico real
+✅ Quando tem cupom, avisamos certinho — lembre-se de copiar e colar no carrinho!
+✅ Comparativo pelo preço cheio: ao abrir a loja ainda podem entrar descontos no Pix e cupons.
+
+🌐 Site comparador com tudo atualizado: https://zebuscador.github.io/zebuscadorcasa/
+📲 Canal no Telegram: https://t.me/zebuscadorcasa
+
+⚠️ #publi • Transparência: usamos links de afiliado. Você não paga nada a mais por isso. Preços e estoques podem mudar a qualquer momento.
+
+Salve o grupo nos favoritos / ative as notificações para não perder as melhores quedas! 🔔
+```
+
+### Títulos sugeridos para os 3 links na bio do Instagram (sem nomes de marketplaces)
+1. `Grupo grátis no WhatsApp (Ofertas e Cupons)` → link de convite da Comunidade/Avisos
+2. `Site comparador (Ofertas do dia)` → `https://zebuscador.github.io/zebuscadorcasa/`
+3. `Canal grátis no Telegram` → `https://t.me/zebuscadorcasa`
 
 ### Destaques sugeridos no Instagram
 1. **Como funciona** (explicando que você compara o mesmo modelo entre lojas + histórico)
