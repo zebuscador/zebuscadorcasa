@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-26T21:12:17+00:00",
+  "gerado_em": "2026-12-26T21:25:17+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -14,10 +14,10 @@ window.__OFERTAS_DATA__ = {
       "marca": null,
       "destaque": null,
       "imagem_url": "https://http2.mlstatic.com/D_NQ_NP_701453-MLA120316558891_102026-P.webp",
-      "notas": null,
+      "notas": "Outras opções de lâmpadas na Shopee.",
       "is_exemplo": false,
       "criado_em": "2026-12-18T16:32:48+00:00",
-      "atualizado_em": "2026-12-26T21:09:20+00:00",
+      "atualizado_em": "2026-12-26T21:17:34+00:00",
       "ofertas": [
         {
           "id": 102,
