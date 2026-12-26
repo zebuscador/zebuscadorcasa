@@ -780,9 +780,11 @@ def atualizar_cupom_por_id(
     cupom_id: int,
     link: str | None = None,
     titulo: str | None = None,
+    validade: str | None = None,
+    expira_em: str | None = None,
     db_path: Path = DB_PATH,
 ) -> bool:
-    """Atualiza link afiliado e/ou rótulo curto de um cupom pelo ID."""
+    """Atualiza link afiliado, rótulo curto e/ou validade de um cupom pelo ID."""
     from src.link_extractor import detect_marketplace
 
     init_db(db_path)
@@ -802,6 +804,12 @@ def atualizar_cupom_por_id(
     if titulo is not None:
         updates.append("titulo = ?")
         params.append(titulo.strip() or None)
+    if validade is not None:
+        updates.append("validade = ?")
+        params.append(validade.strip() or None)
+    if expira_em is not None:
+        updates.append("expira_em = ?")
+        params.append(expira_em.strip() or None)
     if not updates:
         return False
 

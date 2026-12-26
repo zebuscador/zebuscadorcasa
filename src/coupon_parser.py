@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 import re
 from datetime import date, timedelta
 from typing import Any
@@ -118,10 +119,185 @@ def _extract_code_from_line(line: str) -> str | None:
     return None
 
 
+_PT_MONTHS: dict[str, int] = {
+    "janeiro": 1,
+    "jan": 1,
+    "fevereiro": 2,
+    "fev": 2,
+    "marco": 3,
+    "março": 3,
+    "mar": 3,
+    "abril": 4,
+    "abr": 4,
+    "maio": 5,
+    "mai": 5,
+    "junho": 6,
+    "jun": 6,
+    "julho": 7,
+    "jul": 7,
+    "agosto": 8,
+    "ago": 8,
+    "setembro": 9,
+    "set": 9,
+    "outubro": 10,
+    "out": 10,
+    "novembro": 11,
+    "nov": 11,
+    "dezembro": 12,
+    "dez": 12,
+}
+
+_PT_MONTH_NAMES_RE = (
+    r"(?:janeiro|fevereiro|mar[cç]o|abril|maio|junho|julho|agosto|"
+    r"setembro|outubro|novembro|dezembro)"
+)
+_PT_MONTH_ANY_RE = (
+    r"(?:janeiro|fevereiro|mar[cç]o|abril|maio|junho|julho|agosto|"
+    r"setembro|outubro|novembro|dezembro|jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)"
+)
+
+
+def _resolve_day_month(
+    day: int, month: int, raw_year: str | None, today: date
+) -> date | None:
+    try:
+        if raw_year:
+            year = int(raw_year)
+            if year < 100:
+                year += 2000
+            return date(year, month, day)
+        cand = date(today.year, month, day)
+        if (today - cand).days > 15:
+            cand = date(today.year + 1, month, day)
+        return cand
+    except ValueError:
+        return None
+
+
+def _resolve_month_end_date(
+    month: int, raw_year: str | None, today: date
+) -> date:
+    if raw_year:
+        year = int(raw_year)
+        if year < 100:
+            year += 2000
+        last_day = calendar.monthrange(year, month)[1]
+        return date(year, month, last_day)
+    year = today.year
+    last_day = calendar.monthrange(year, month)[1]
+    cand = date(year, month, last_day)
+    if (today - cand).days > 15:
+        year += 1
+        last_day = calendar.monthrange(year, month)[1]
+        cand = date(year, month, last_day)
+    return cand
+
+
+def extract_validity_from_text(
+    text: str, ref_date: date | None = None, allow_bare_month: bool = False
+) -> tuple[str | None, str | None]:
+    """Extrai (validade_curta, expira_em_iso) de datas numéricas ou meses por extenso."""
+    if not text or not text.strip():
+        return None, None
+    today = ref_date or date.today()
+
+    if allow_bare_month and re.fullmatch(r"\s*hoje\s*", text, re.IGNORECASE):
+        return f"somente hoje ({today:%d/%m})", today.isoformat()
+
+    if re.search(
+        r"v[aá]lidos?\s+(?:somente|apenas|s[oó])\s+hoje\b|\b(?:somente|apenas|s[oó])\s+hoje\b",
+        text,
+        re.IGNORECASE,
+    ):
+        return f"somente hoje ({today:%d/%m})", today.isoformat()
+
+    m_num = re.search(
+        r"v[aá]lidos?\s+at[eé]\s+(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?",
+        text,
+        re.IGNORECASE,
+    )
+    if not m_num and allow_bare_month:
+        m_num = re.search(
+            r"\b(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?\b",
+            text,
+        )
+    if m_num:
+        day, month, raw_year = int(m_num.group(1)), int(m_num.group(2)), m_num.group(3)
+        resolved = _resolve_day_month(day, month, raw_year, today)
+        if resolved:
+            label = f"{day:02d}/{month:02d}" + (f"/{resolved.year}" if raw_year else "")
+            return label, resolved.isoformat()
+
+    # Dia + mês por extenso (ex.: "até 31 de dezembro", "15 de janeiro de 2027", "15 jan")
+    m_dm_ext = re.search(
+        rf"\b(\d{{1,2}})\s+(?:de\s+)?({_PT_MONTH_ANY_RE})\b(?:\s+(?:de\s+)?(\d{{2,4}}))?",
+        text,
+        re.IGNORECASE,
+    )
+    if m_dm_ext:
+        day = int(m_dm_ext.group(1))
+        month = _PT_MONTHS[m_dm_ext.group(2).lower()]
+        raw_year = m_dm_ext.group(3)
+        resolved = _resolve_day_month(day, month, raw_year, today)
+        if resolved:
+            label = f"{day:02d}/{month:02d}" + (f"/{resolved.year}" if raw_year else "")
+            return label, resolved.isoformat()
+
+    # Mês por extenso em contexto explícito de validade
+    m_month_ctx = re.search(
+        rf"(?:m[eê]s\s+de|durante\s+(?:o\s+m[eê]s\s+de\s+)?|"
+        rf"v[aá]lidos?\s+(?:em|no\s+m[eê]s\s+de|durante(?:\s+o\s+m[eê]s\s+de)?|para(?:\s+o\s+m[eê]s\s+de)?|por\s+todo(?:\s+o\s+m[eê]s\s+de)?)\s+|"
+        rf"(?:at[eé]\s+(?:o\s+)?)?(?:final|fim)\s+de)\s*({_PT_MONTH_NAMES_RE})\b(?:\s+de\s+(\d{{2,4}}))?",
+        text,
+        re.IGNORECASE,
+    )
+    if m_month_ctx:
+        month = _PT_MONTHS[m_month_ctx.group(1).lower()]
+        raw_year = m_month_ctx.group(2)
+        resolved = _resolve_month_end_date(month, raw_year, today)
+        label = f"{resolved.day:02d}/{resolved.month:02d}" + (
+            f"/{resolved.year}" if raw_year else ""
+        )
+        return label, resolved.isoformat()
+
+    # Fallback de mês completo sozinho (ex.: input manual "dezembro" ou "em dezembro")
+    if allow_bare_month:
+        m_bare = re.search(
+            rf"\b(?:em\s+)?({_PT_MONTH_NAMES_RE})\b(?:\s+de\s+(\d{{2,4}}))?",
+            text,
+            re.IGNORECASE,
+        )
+        if m_bare:
+            month = _PT_MONTHS[m_bare.group(1).lower()]
+            raw_year = m_bare.group(2)
+            resolved = _resolve_month_end_date(month, raw_year, today)
+            label = f"{resolved.day:02d}/{resolved.month:02d}" + (
+                f"/{resolved.year}" if raw_year else ""
+            )
+            return label, resolved.isoformat()
+
+    return None, None
+
+
+def parse_coupon_validity_input(
+    raw_text: str, ref_date: date | None = None
+) -> tuple[str | None, str | None]:
+    """Interpreta validade digitada manualmente pelo admin (ex.: '31/12', 'hoje', 'mês de dezembro')."""
+    if not raw_text or not raw_text.strip():
+        return None, None
+    cleaned = re.sub(
+        r"^(?:v[aá]lidos?\s+at[eé]|validade\s*:?)\s*",
+        "",
+        raw_text.strip(),
+        flags=re.IGNORECASE,
+    ).strip()
+    return extract_validity_from_text(cleaned, ref_date=ref_date, allow_bare_month=True)
+
+
 def parse_coupon_expiration_date(
     validade: str | None, ref_date: date | None = None
 ) -> str | None:
-    """Converte texto de validade (ex.: '01/01', 'somente hoje') para ISO YYYY-MM-DD."""
+    """Converte texto de validade (ex.: '01/01', 'somente hoje', 'mês de dezembro') para ISO YYYY-MM-DD."""
     if not validade:
         return None
     today = ref_date or date.today()
@@ -130,23 +306,14 @@ def parse_coupon_expiration_date(
         return today.isoformat()
 
     m = re.search(r"(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?", validade)
-    if not m:
-        return None
-    day = int(m.group(1))
-    month = int(m.group(2))
-    raw_year = m.group(3)
-    try:
-        if raw_year:
-            year = int(raw_year)
-            if year < 100:
-                year += 2000
-            return date(year, month, day).isoformat()
-        cand = date(today.year, month, day)
-        if (today - cand).days > 15:
-            cand = date(today.year + 1, month, day)
-        return cand.isoformat()
-    except ValueError:
-        return None
+    if m:
+        resolved = _resolve_day_month(
+            int(m.group(1)), int(m.group(2)), m.group(3), today
+        )
+        return resolved.isoformat() if resolved else None
+
+    _, exp_iso = extract_validity_from_text(validade, ref_date=today, allow_bare_month=True)
+    return exp_iso
 
 
 def _extract_footnote_validity(
@@ -157,19 +324,9 @@ def _extract_footnote_validity(
         ln = raw_ln.strip()
         if not ln.startswith("*"):
             continue
-        m_val = re.search(
-            r"v[aá]lidos?\s+at[eé]\s+(\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?)",
-            ln,
-            re.IGNORECASE,
-        )
-        if m_val:
-            return m_val.group(1).replace(".", "/")
-        if re.search(
-            r"v[aá]lidos?\s+(?:somente|apenas|s[oó])\s+hoje\b",
-            ln,
-            re.IGNORECASE,
-        ):
-            return f"somente hoje ({today:%d/%m})"
+        val_txt, _ = extract_validity_from_text(ln, ref_date=today, allow_bare_month=False)
+        if val_txt:
+            return val_txt
     return None
 
 
@@ -252,26 +409,18 @@ def parse_forwarded_coupons(
         )
         desconto_maximo = re.sub(r"\s+", "", m_max.group(1)) if m_max else None
 
-        m_val = re.search(
-            r"v[aá]lidos?\s+at[eé]\s+(\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?)",
-            block,
-            re.IGNORECASE,
+        val_block, exp_block = extract_validity_from_text(
+            block, ref_date=today, allow_bare_month=False
         )
-        m_today = re.search(
-            r"v[aá]lidos?\s+(?:somente|apenas|s[oó])\s+hoje\b",
-            block,
-            re.IGNORECASE,
-        )
-        if m_val:
-            validade = m_val.group(1).replace(".", "/")
-        elif m_today:
-            validade = f"somente hoje ({today:%d/%m})"
+        if val_block:
+            validade = val_block
+            expira_em = exp_block
         elif has_star and footnote_val:
             validade = footnote_val
+            expira_em = parse_coupon_expiration_date(validade, ref_date=today)
         else:
             validade = None
-
-        expira_em = parse_coupon_expiration_date(validade, ref_date=today)
+            expira_em = None
 
         block_low = block.lower()
         restrictions: list[str] = []
@@ -309,6 +458,15 @@ def parse_forwarded_coupons(
                 "origem": origem or "Telegram/WhatsApp",
             }
         )
+
+    # Se houver apenas 1 cupom e a validade estiver em parágrafo separado (sem *)
+    if len(results) == 1 and not results[0].get("validade"):
+        global_val, global_exp = extract_validity_from_text(
+            text, ref_date=today, allow_bare_month=False
+        )
+        if global_val:
+            results[0]["validade"] = global_val
+            results[0]["expira_em"] = global_exp
 
     return results
 

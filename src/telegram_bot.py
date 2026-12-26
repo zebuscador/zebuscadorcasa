@@ -36,6 +36,7 @@ from src.content_gen import (
 from src.coupon_parser import (
     calculate_coupon_discount,
     parse_campaign_edit_payload,
+    parse_coupon_validity_input,
     parse_forwarded_campaign_message,
     parse_forwarded_coupons,
     parse_quick_offer_message,
@@ -344,6 +345,9 @@ def _send_single_coupon_preview(
             ],
             [
                 {"text": "✏️ Editar rótulo", "callback_data": f"ed_c:{cid}"},
+                {"text": "📅 Editar validade", "callback_data": f"ed_c_val:{cid}"},
+            ],
+            [
                 {"text": "🗑 Desativar", "callback_data": f"del_c:{cid}"},
             ],
         ]
@@ -2905,6 +2909,50 @@ def _handle_admin_message(
                 _send_single_coupon_preview(client, chat_id, updated_cp)
             return
 
+        if mode_cp == "validity":
+            raw_val = text.strip()
+            if raw_val.lower() in {"-", "limpar", "remover", "nenhum", "nenhuma"}:
+                atualizar_cupom_por_id(cid_cp, validade="", expira_em="", db_path=db_path)
+                _set_active_coupon_action(None, db_path)
+                build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+                updated_cp = obter_cupom(cid_cp, db_path=db_path)
+                client.send_text(chat_id, "🧹 Validade do cupom removida!")
+                if updated_cp:
+                    _send_single_coupon_preview(client, chat_id, updated_cp)
+                return
+
+            val_txt, exp_iso = parse_coupon_validity_input(raw_val)
+            if not val_txt:
+                client.send_text(
+                    chat_id,
+                    (
+                        "⚠️ Não entendi essa data. Envie por exemplo:\n"
+                        "• <code>31/12</code>\n"
+                        "• <code>hoje</code>\n"
+                        "• <code>mês de dezembro</code>\n"
+                        "• <code>limpar</code> (para remover) ou /cancelar"
+                    ),
+                )
+                return
+
+            atualizar_cupom_por_id(
+                cid_cp,
+                validade=val_txt,
+                expira_em=exp_iso or "",
+                db_path=db_path,
+            )
+            _set_active_coupon_action(None, db_path)
+            build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+            updated_cp = obter_cupom(cid_cp, db_path=db_path)
+            val_lbl = _format_coupon_validity_label(val_txt) or val_txt
+            client.send_text(
+                chat_id,
+                f"✅ Validade atualizada: <b>{html.escape(val_lbl)}</b>",
+            )
+            if updated_cp:
+                _send_single_coupon_preview(client, chat_id, updated_cp)
+            return
+
         m_url = re.search(r"https?://\S+", text)
         if not m_url:
             client.send_text(
@@ -3476,6 +3524,37 @@ def _handle_callback(
                 "<code>https://meli.la/SEU_LINK | Casa e Eletroportáteis</code>"
             ),
             disable_preview=True,
+        )
+        return
+
+    if data.startswith("ed_c_val:"):
+        raw_cid = data.split(":", 1)[1]
+        try:
+            cid = int(raw_cid)
+        except ValueError:
+            client.answer_callback(cb_id, "Cupom inválido.")
+            return
+        cp = obter_cupom(cid, db_path=db_path)
+        if not cp:
+            client.answer_callback(cb_id, "Cupom não encontrado.")
+            return
+        _set_active_edit(None, db_path)
+        _set_active_obs_edit(None, db_path)
+        _set_active_draft(None, db_path)
+        _set_active_coupon_action({"cupom_id": cid, "mode": "validity"}, db_path)
+        client.answer_callback(cb_id)
+        atual_raw = _format_coupon_validity_label(cp.get("validade"))
+        atual = f"\nAtual: <i>{html.escape(atual_raw)}</i>" if atual_raw else "\nAtual: <i>nenhuma</i>"
+        client.send_text(
+            chat_id,
+            (
+                f"📅 <b>Validade para cupom <code>{html.escape(cp['codigo'])}</code></b>{atual}\n\n"
+                "Envie a data de validade:\n"
+                "• <code>31/12</code> ou <code>15/01/2027</code>\n"
+                "• <code>hoje</code>\n"
+                "• <code>mês de dezembro</code>\n"
+                "• <code>limpar</code> (para remover) ou /cancelar"
+            ),
         )
         return
 
