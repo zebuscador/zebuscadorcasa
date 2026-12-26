@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-26T22:24:08+00:00",
+  "gerado_em": "2026-12-26T22:46:47+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -723,6 +723,19 @@
     }
   ],
   "campanhas": [
+    {
+      "id": 4,
+      "marketplace": "Mercado Livre",
+      "titulo": "Loja Oficial Avant (Iluminação)",
+      "desconto_texto": null,
+      "descricao": "20% OFF na loja inteira em lâmpadas, spots, plafons e luminárias LED",
+      "cupom": "AVANT20OFF",
+      "link_afiliado": "https://meli.la/1NxW79s",
+      "validade": "31/12",
+      "ativo": 1,
+      "criado_em": "2026-12-26T22:46:33+00:00",
+      "atualizado_em": "2026-12-26T22:46:33+00:00"
+    },
     {
       "id": 3,
       "marketplace": "Mercado Livre",
