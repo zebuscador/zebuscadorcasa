@@ -351,9 +351,19 @@ main {
 }
 
 .card-notes {
-  margin: 0;
-  font-size: 0.9rem;
-  color: var(--cinza);
+  margin: 0.25rem 0 0;
+  padding: 0.45rem 0.65rem;
+  border-radius: 9px;
+  background-color: #fffaf3;
+  border: 1px solid #f0d7b8;
+  border-left: 3px solid #d97706;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--carvao);
+}
+
+.card-notes strong {
+  color: #92400e;
 }
 
 .card-body {

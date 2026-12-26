@@ -697,6 +697,15 @@ def _set_active_edit(produto_id: str | None, db_path: Path) -> None:
     set_bot_state("active_edit", produto_id or "", db_path=db_path)
 
 
+def _get_active_obs_edit(db_path: Path) -> str | None:
+    val = (get_bot_state("active_obs_edit", default="", db_path=db_path) or "").strip()
+    return val or None
+
+
+def _set_active_obs_edit(produto_id: str | None, db_path: Path) -> None:
+    set_bot_state("active_obs_edit", produto_id or "", db_path=db_path)
+
+
 def _get_active_coupon_action(db_path: Path) -> dict[str, Any] | None:
     raw = get_bot_state("active_coupon_action", default="", db_path=db_path) or ""
     if not raw:
@@ -994,6 +1003,7 @@ def _send_product_edit_panel(
         return
 
     _set_active_draft(None, db_path)
+    _set_active_obs_edit(None, db_path)
     _set_active_edit(produto_id, db_path)
     comp = comps[0]
     ofertas = comp.get("ofertas") or []
@@ -1055,6 +1065,12 @@ def _send_product_edit_panel(
         lines.append(
             "⚠️ <i>Sem ofertas ativas — envie um link para adicionar uma loja ou exclua o produto.</i>"
         )
+
+    rows.append(
+        [
+            {"text": "📌 Editar observação", "callback_data": f"ed_obs:{produto_id[:48]}"},
+        ]
+    )
 
     if ofertas:
         rows.append(
@@ -1666,7 +1682,11 @@ def _send_product_preview(
                 {
                     "text": "📲 Texto p/ WhatsApp",
                     "callback_data": f"wa_p:{produto_id[:50]}",
-                }
+                },
+                {
+                    "text": "🌐 Atualizar site",
+                    "callback_data": "push_site",
+                },
             ],
             [
                 {
@@ -2735,6 +2755,7 @@ def _handle_admin_message(
         parts = text.split(maxsplit=1)
         cat_arg = parts[1].strip() if len(parts) > 1 and parts[1].strip() else None
         _set_active_edit(None, db_path)
+        _set_active_obs_edit(None, db_path)
         _set_active_coupon_action(None, db_path)
         _set_active_draft({"produto_id": None, "categoria": cat_arg}, db_path)
         cat_line = f"\n📂 Categoria padrão: <b>{html.escape(cat_arg)}</b>" if cat_arg else ""
@@ -2758,21 +2779,27 @@ def _handle_admin_message(
     if low.startswith("/cancelar"):
         had_draft = bool(_get_active_draft(db_path))
         had_edit = bool(_get_active_edit(db_path))
+        had_obs = bool(_get_active_obs_edit(db_path))
         had_coupon = bool(_get_active_coupon_action(db_path))
         if had_draft:
             _set_active_draft(None, db_path)
         if had_edit:
             _set_active_edit(None, db_path)
+        if had_obs:
+            _set_active_obs_edit(None, db_path)
         if had_coupon:
             _set_active_coupon_action(None, db_path)
-        if had_draft and not had_edit and not had_coupon:
-            client.send_text(chat_id, "❌ Montagem cancelada.")
-        elif had_edit and not had_draft and not had_coupon:
-            client.send_text(chat_id, "❌ Edição encerrada.")
-        elif had_coupon and not had_draft and not had_edit:
-            client.send_text(chat_id, "❌ Vínculo/edição de cupom cancelado.")
-        elif had_draft or had_edit or had_coupon:
+        active_count = sum((had_draft, had_edit, had_obs, had_coupon))
+        if active_count > 1:
             client.send_text(chat_id, "❌ Ação em andamento encerrada.")
+        elif had_draft:
+            client.send_text(chat_id, "❌ Montagem cancelada.")
+        elif had_edit:
+            client.send_text(chat_id, "❌ Edição encerrada.")
+        elif had_obs:
+            client.send_text(chat_id, "❌ Edição de observação cancelada.")
+        elif had_coupon:
+            client.send_text(chat_id, "❌ Vínculo/edição de cupom cancelado.")
         else:
             client.send_text(chat_id, "Não havia nenhuma montagem, edição ou vínculo em andamento.")
         return
@@ -2930,6 +2957,49 @@ def _handle_admin_message(
             _send_single_coupon_preview(client, chat_id, updated_cp)
         return
 
+    active_obs = _get_active_obs_edit(db_path)
+    if active_obs and not text.startswith("/"):
+        comps_obs = listar_comparativos(produto_id=active_obs, db_path=db_path)
+        if not comps_obs:
+            _set_active_obs_edit(None, db_path)
+            client.send_text(
+                chat_id,
+                f"Produto <code>{html.escape(active_obs)}</code> não encontrado.",
+            )
+            return
+        comp_obs = comps_obs[0]
+        cleaned = re.sub(
+            r"^(?:obs|observa[cç][aã]o|notas)\s*:\s*",
+            "",
+            text.strip(),
+            flags=re.IGNORECASE,
+        ).strip()
+        is_clear = cleaned.lower() in {"-", "limpar", "remover", "nenhum", "nenhuma", ""}
+        notas_new = "" if is_clear else cleaned[:180]
+        upsert_produto(
+            produto_id=comp_obs["id"],
+            nome=comp_obs["nome"],
+            categoria=comp_obs["categoria"],
+            marca=comp_obs.get("marca"),
+            destaque=comp_obs.get("destaque"),
+            imagem_url=comp_obs.get("imagem_url"),
+            notas=notas_new,
+            is_exemplo=bool(comp_obs.get("is_exemplo")),
+            db_path=db_path,
+        )
+        _set_active_obs_edit(None, db_path)
+        comps_upd = listar_comparativos(produto_id=comp_obs["id"], db_path=db_path)
+        if comps_upd and comps_upd[0].get("ofertas"):
+            generate_content_for_product(comps_upd[0], output_dir=output_dir)
+            generate_cards_for_product(comps_upd[0], output_dir=output_dir)
+        build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+        client.send_text(
+            chat_id,
+            "🧹 Observação removida!" if is_clear else "✅ Observação atualizada!",
+        )
+        _send_product_preview(client, chat_id, comp_obs["id"], db_path, output_dir)
+        return
+
     active_edit = _get_active_edit(db_path)
     if active_edit and (
         quick["ofertas"]
@@ -3084,6 +3154,55 @@ def _handle_callback(
         _send_edit_products_menu(client, chat_id, db_path)
         return
 
+    if data.startswith("ed_obs:"):
+        pid = data.split(":", 1)[1]
+        comps = listar_comparativos(produto_id=pid, db_path=db_path)
+        if not comps:
+            client.answer_callback(cb_id, "Produto não encontrado.")
+            return
+        comp = comps[0]
+        _set_active_edit(None, db_path)
+        _set_active_draft(None, db_path)
+        _set_active_coupon_action(None, db_path)
+        _set_active_obs_edit(pid, db_path)
+        client.answer_callback(cb_id)
+        obs_atual = str(comp.get("notas") or "").strip()
+        atual_txt = f"\nAtual: <i>{html.escape(obs_atual)}</i>\n" if obs_atual else "\nAtual: <i>nenhuma</i>\n"
+        client.send_text(
+            chat_id,
+            (
+                f"📌 <b>Editar observação de:</b> {html.escape(comp['nome'])}"
+                f"{atual_txt}\n"
+                "Envie agora o texto da observação direto (ex.: <code>Preço válido para 220V</code>).\n"
+                "• Para remover, envie <code>limpar</code>\n"
+                "• Para cancelar, envie /cancelar"
+            ),
+        )
+        return
+
+    if data == "push_site":
+        from src.pipeline import publish_site_to_github
+
+        client.answer_callback(cb_id, "Publicando site no GitHub...")
+        client.send_text(chat_id, "⏳ Atualizando arquivos do site e enviando para o GitHub...")
+        try:
+            res = publish_site_to_github(db_path=db_path, site_data_dir=site_data_dir)
+            git_status = str(res.get("git_status", ""))
+            lines = [
+                "✅ <b>Publicação do site concluída</b>",
+                f"• Comparativos no site: {res['site_total']}",
+                f"• Site no GitHub: {html.escape(git_status)}",
+            ]
+            if git_status == "publicado via git push":
+                lines.append("\n🌐 O site no GitHub Pages atualiza no ar em ~30–60s.")
+            client.send_text(chat_id, "\n".join(lines))
+        except Exception as exc:
+            client.send_text(
+                chat_id,
+                f"❌ Falha ao atualizar o site no GitHub: {html.escape(str(exc))}",
+            )
+        return
+
     if data.startswith("ed_p:"):
         pid = data.split(":", 1)[1]
         client.answer_callback(cb_id)
@@ -3118,6 +3237,8 @@ def _handle_callback(
         pid = str(updated_of["produto_id"])
         if _get_active_edit(db_path) == pid:
             _set_active_edit(None, db_path)
+        if _get_active_obs_edit(db_path) == pid:
+            _set_active_obs_edit(None, db_path)
         client.clear_buttons(chat_id, message_id)
         comps = listar_comparativos(produto_id=pid, db_path=db_path)
         if comps and comps[0].get("ofertas"):
@@ -3178,6 +3299,8 @@ def _handle_callback(
         pid = data.split(":", 1)[1]
         if _get_active_edit(db_path) == pid:
             _set_active_edit(None, db_path)
+        if _get_active_obs_edit(db_path) == pid:
+            _set_active_obs_edit(None, db_path)
         client.clear_buttons(chat_id, message_id)
         comps = listar_comparativos(produto_id=pid, db_path=db_path)
         if comps and comps[0].get("ofertas"):
@@ -3250,6 +3373,8 @@ def _handle_callback(
         atualizar_imagem_produto(pid, nova_img, db_path=db_path)
         if _get_active_edit(db_path) == pid:
             _set_active_edit(None, db_path)
+        if _get_active_obs_edit(db_path) == pid:
+            _set_active_obs_edit(None, db_path)
         client.clear_buttons(chat_id, message_id)
         comps = listar_comparativos(produto_id=pid, db_path=db_path)
         if comps and comps[0].get("ofertas"):
@@ -3330,6 +3455,7 @@ def _handle_callback(
             client.answer_callback(cb_id, "Cupom não encontrado.")
             return
         _set_active_edit(None, db_path)
+        _set_active_obs_edit(None, db_path)
         _set_active_draft(None, db_path)
         _set_active_coupon_action({"cupom_id": cid, "mode": "link"}, db_path)
         client.answer_callback(cb_id)
@@ -3365,6 +3491,7 @@ def _handle_callback(
             client.answer_callback(cb_id, "Cupom não encontrado.")
             return
         _set_active_edit(None, db_path)
+        _set_active_obs_edit(None, db_path)
         _set_active_draft(None, db_path)
         _set_active_coupon_action({"cupom_id": cid, "mode": "label"}, db_path)
         client.answer_callback(cb_id)
@@ -3563,6 +3690,8 @@ def _handle_callback(
         if removed:
             if _get_active_edit(db_path) == pid:
                 _set_active_edit(None, db_path)
+            if _get_active_obs_edit(db_path) == pid:
+                _set_active_obs_edit(None, db_path)
             shutil.rmtree(output_dir / pid, ignore_errors=True)
             build_site_data(db_path=db_path, site_data_dir=site_data_dir)
             client.answer_callback(cb_id, "Produto excluído!")
@@ -3788,6 +3917,7 @@ def _handle_callback(
             _delete_pending_campaign(str(message_id), db_path)
         elif data == "cancel:edit":
             _set_active_edit(None, db_path)
+            _set_active_obs_edit(None, db_path)
         elif data == "cancel:coupon":
             _set_active_coupon_action(None, db_path)
         client.clear_buttons(chat_id, message_id)
@@ -3820,7 +3950,11 @@ def _handle_callback(
                             {
                                 "text": "📲 Texto p/ WhatsApp",
                                 "callback_data": f"wa_p:{produto_id[:50]}",
-                            }
+                            },
+                            {
+                                "text": "🌐 Atualizar site",
+                                "callback_data": "push_site",
+                            },
                         ]
                     ]
                 },

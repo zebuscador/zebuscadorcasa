@@ -407,8 +407,11 @@
     }
 
     header.appendChild(createEl("h3", null, prod.nome));
-    if (prod.notas) {
-      header.appendChild(createEl("p", "card-notes", prod.notas));
+    if (prod.notas && String(prod.notas).trim()) {
+      const notesEl = createEl("p", "card-notes");
+      notesEl.appendChild(createEl("strong", null, "Obs.: "));
+      notesEl.appendChild(document.createTextNode(String(prod.notas).trim()));
+      header.appendChild(notesEl);
     }
     article.appendChild(header);
 

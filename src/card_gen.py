@@ -287,6 +287,57 @@ def _draw_strikethrough_text(
     draw.line([(x, mid_y), (x + (bbox[2] - bbox[0]), mid_y)], fill=color, width=line_width)
 
 
+def _draw_note_callout(
+    draw: ImageDraw.ImageDraw,
+    x: int,
+    y: int,
+    max_w: int,
+    text: str,
+    font: ImageFont.ImageFont,
+    scale: int = 1,
+    max_lines: int = 2,
+) -> int:
+    """Desenha caixa de destaque âmbar suave para observações (ex.: 220V, kit) e retorna a altura."""
+    pad_x = 16 * scale
+    pad_y = 10 * scale
+    bar_w = 5 * scale
+    line_gap = 6 * scale
+    label = f"Obs.: {text.strip()}"
+    inner_w = max(80 * scale, max_w - pad_x * 2 - bar_w)
+    lines = _wrap_text(draw, label, font, inner_w, max_lines=max_lines)
+    if not lines:
+        return 0
+    line_heights = [max(16 * scale, _text_height(draw, ln, font)) for ln in lines]
+    total_text_h = sum(line_heights) + line_gap * (len(lines) - 1)
+    box_h = total_text_h + pad_y * 2
+    radius = 10 * scale
+
+    draw.rounded_rectangle(
+        [x, y, x + max_w, y + box_h],
+        radius=radius,
+        fill=PALETTE["ambar_claro"],
+        outline="#E7C98A",
+        width=max(1, int(1.5 * scale)),
+    )
+    draw.rounded_rectangle(
+        [x, y, x + bar_w + 4 * scale, y + box_h],
+        radius=radius,
+        fill=PALETTE["ambar"],
+    )
+    draw.rectangle(
+        [x + bar_w, y + max(1, int(1.5 * scale)), x + bar_w + 5 * scale, y + box_h - max(1, int(1.5 * scale))],
+        fill=PALETTE["ambar_claro"],
+    )
+
+    ty = y + pad_y
+    tx = x + bar_w + pad_x
+    for ln, lh in zip(lines, line_heights):
+        bbox = draw.textbbox((0, 0), ln, font=font)
+        draw.text((tx, ty - bbox[1]), ln, font=font, fill=PALETTE["carvao"])
+        ty += lh + line_gap
+    return box_h
+
+
 def _render_telegram_card(
     comp: dict[str, Any],
     output_path: Path,
@@ -303,7 +354,7 @@ def _render_telegram_card(
     f_handle = _load_font(REGULAR_FONT_CANDIDATES, 19 * s)
     f_pill_sm = _load_font(BOLD_FONT_CANDIDATES, 16 * s)
     f_title = _load_font(BOLD_FONT_CANDIDATES, 34 * s)
-    f_notes = _load_font(REGULAR_FONT_CANDIDATES, 18 * s)
+    f_notes = _load_font(REGULAR_FONT_CANDIDATES, 20 * s)
     f_mkt_best = _load_font(BOLD_FONT_CANDIDATES, 28 * s)
     f_mkt = _load_font(BOLD_FONT_CANDIDATES, 26 * s)
     f_price_best = _load_font(BOLD_FONT_CANDIDATES, 38 * s)
@@ -387,15 +438,17 @@ def _render_telegram_card(
     title_lines = _wrap_text(draw, comp["nome"], f_title, col_w, max_lines=2)
     for line in title_lines:
         draw.text((col_x, y), line, font=f_title, fill=PALETTE["carvao"])
-        y += 40 * s
+        y += 42 * s
 
-    if comp.get("notas"):
-        y += 4 * s
-        note_txt = _truncate_text(draw, str(comp["notas"]), f_notes, col_w)
-        draw.text((col_x, y), note_txt, font=f_notes, fill=PALETTE["cinza"])
-        y += 28 * s
+    notas_clean = str(comp.get("notas") or "").strip()
+    if notas_clean:
+        y += 12 * s
+        box_h = _draw_note_callout(
+            draw, col_x, y, col_w, notas_clean, f_notes, scale=s, max_lines=2
+        )
+        y += box_h + 16 * s
     else:
-        y += 8 * s
+        y += 10 * s
 
     # Linhas de comparação das lojas ocupando o restante da coluna direita
     ofertas = (comp.get("ofertas") or [])[:4]
@@ -404,7 +457,7 @@ def _render_telegram_card(
     gap = (10 if num_ofertas >= 4 else 14) * s
     has_any_coupon = any(_applied_coupon(o) is not None for o in ofertas)
     max_row_h = (124 if has_any_coupon else 114) * s
-    row_h = min(max_row_h, max(76 * s, (avail_rows_h - gap * (num_ofertas - 1)) // num_ofertas))
+    row_h = min(max_row_h, max(70 * s, (avail_rows_h - gap * (num_ofertas - 1)) // num_ofertas))
 
     for idx, oferta in enumerate(ofertas):
         is_best = idx == 0
@@ -653,12 +706,13 @@ def _render_card(
         draw.text((margin, text_y), line, font=f_title, fill=PALETTE["carvao"])
         text_y += line_step
 
-    if comp.get("notas"):
-        text_y += 6
-        note_lines = _wrap_text(draw, comp["notas"], f_sub, text_w, max_lines=2)
-        for nline in note_lines:
-            draw.text((margin, text_y), nline, font=f_sub, fill=PALETTE["cinza"])
-            text_y += 32
+    notas_v = str(comp.get("notas") or "").strip()
+    if notas_v:
+        text_y += 12
+        box_h = _draw_note_callout(
+            draw, margin, text_y, text_w, notas_v, f_sub, scale=1, max_lines=2
+        )
+        text_y += box_h + 12
 
     y = max(text_y, y + thumb_size) + (34 if is_story else 24)
 
