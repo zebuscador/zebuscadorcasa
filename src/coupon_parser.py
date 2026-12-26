@@ -353,7 +353,7 @@ def parse_quick_offer_message(text: str) -> dict[str, Any]:
             continue
 
         m_field = re.match(
-            r"^(id|produto|nome|categoria|marca|destaque|notas)\s*:\s*(.+)$",
+            r"^(id|produto|nome|categoria|marca|destaque|notas|obs|observa[cç][aã]o)\s*:\s*(.+)$",
             line,
             re.IGNORECASE,
         )
@@ -362,6 +362,11 @@ def parse_quick_offer_message(text: str) -> dict[str, Any]:
             val = m_field.group(2).strip()
             if key in {"produto", "nome"}:
                 parsed["nome"] = val
+            elif key in {"notas", "obs", "observacao", "observação"}:
+                if val.strip().lower() in {"-", "limpar", "remover", "nenhum", "nenhuma"}:
+                    parsed["notas"] = ""
+                else:
+                    parsed["notas"] = val
             else:
                 parsed[key] = val
             continue
@@ -530,7 +535,7 @@ def parse_forwarded_campaign_message(
 
     low = text.lower()
     # Não interceptar cadastros estruturados de produto ou oferta rápida multi-loja
-    if re.search(r"^\s*(?:id|produto|nome|categoria|marca|destaque|notas)\s*:", text, re.IGNORECASE | re.MULTILINE):
+    if re.search(r"^\s*(?:id|produto|nome|categoria|marca|destaque|notas|obs|observa[cç][aã]o)\s*:", text, re.IGNORECASE | re.MULTILINE):
         return None
     if re.search(r"(?:R\$\s*)?(?:\d{1,3}(?:\.\d{3})*,\d{2}|\d+\.\d{2})\s*\|", text):
         return None

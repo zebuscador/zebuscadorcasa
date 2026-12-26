@@ -1006,6 +1006,11 @@ def _send_product_edit_panel(
     if comp.get("marca"):
         lines.append(f"🏷 Marca: {html.escape(str(comp['marca']))}")
     lines.append(f"🖼 Foto: {foto_status}")
+    obs_atual = str(comp.get("notas") or "").strip()
+    if obs_atual:
+        lines.append(f"📌 Obs.: {html.escape(obs_atual)}")
+    else:
+        lines.append("📌 Obs.: <i>nenhuma</i>")
     lines.append("")
     lines.append("<b>Lojas cadastradas:</b>")
 
@@ -1092,7 +1097,7 @@ def _send_product_edit_panel(
             "",
             "<b>Modo edição ativo — envie agora:</b>",
             "• Link novo para trocar ou adicionar loja (ex.: <code>https://meli.la/...</code> ou <code>249,90 | https://s.shopee.com.br/...</code>)",
-            "• Ou campos: <code>Produto: ...</code>, <code>Categoria: ...</code>, <code>Marca: ...</code>, <code>Destaque: ...</code>, <code>Notas: ...</code>, <code>Imagem: https://...</code>",
+            "• Ou campos: <code>Produto: ...</code>, <code>Categoria: ...</code>, <code>Marca: ...</code>, <code>Destaque: ...</code>, <code>Obs: Somente 220V</code> (ou <code>Obs: limpar</code>), <code>Imagem: https://...</code>",
             "• Ou toque em <b>🎟 Vincular cupom a uma loja</b> acima.",
         ]
     )
@@ -1769,7 +1774,7 @@ def _handle_quick_offer(
 
     if not ofertas_raw:
         if existing_comp and any(
-            parsed[k] for k in ("nome", "categoria", "marca", "destaque", "notas", "imagem_url")
+            parsed[k] is not None for k in ("nome", "categoria", "marca", "destaque", "notas", "imagem_url")
         ):
             upsert_produto(
                 produto_id=existing_comp["id"],
@@ -1778,7 +1783,7 @@ def _handle_quick_offer(
                 marca=parsed["marca"] or existing_comp.get("marca"),
                 destaque=parsed["destaque"] or existing_comp.get("destaque"),
                 imagem_url=parsed.get("imagem_url") or existing_comp.get("imagem_url"),
-                notas=parsed["notas"] or existing_comp.get("notas"),
+                notas=parsed["notas"] if parsed["notas"] is not None else existing_comp.get("notas"),
                 is_exemplo=False,
                 db_path=db_path,
             )
@@ -1881,7 +1886,7 @@ def _handle_quick_offer(
         marca=parsed["marca"] or (existing_comp.get("marca") if existing_comp else None),
         destaque=parsed["destaque"] or (existing_comp.get("destaque") if existing_comp else None),
         imagem_url=best_image,
-        notas=parsed["notas"] or (existing_comp.get("notas") if existing_comp else None),
+        notas=parsed["notas"] if parsed["notas"] is not None else (existing_comp.get("notas") if existing_comp else None),
         is_exemplo=False,
         db_path=db_path,
     )
@@ -2837,7 +2842,7 @@ def _handle_admin_message(
     quick = parse_quick_offer_message(text)
     if replied_pid and (
         quick["ofertas"]
-        or any(quick[k] for k in ("nome", "categoria", "marca", "destaque", "notas", "imagem_url"))
+        or any(quick[k] is not None for k in ("nome", "categoria", "marca", "destaque", "notas", "imagem_url"))
     ):
         _handle_quick_offer(
             client,
@@ -2928,7 +2933,7 @@ def _handle_admin_message(
     active_edit = _get_active_edit(db_path)
     if active_edit and (
         quick["ofertas"]
-        or any(quick[k] for k in ("nome", "categoria", "marca", "destaque", "notas", "imagem_url"))
+        or any(quick[k] is not None for k in ("nome", "categoria", "marca", "destaque", "notas", "imagem_url"))
     ):
         _set_active_edit(None, db_path)
         _handle_quick_offer(

@@ -148,6 +148,8 @@ def upsert_produto(
     """Insere ou atualiza um produto mantendo criado_em original."""
     now = _now_iso()
     flag_exemplo = 1 if is_exemplo else 0
+    clear_notas = notas == ""
+    notas_val = None if clear_notas else notas
     with get_connection(db_path) as conn:
         conn.execute(
             """
@@ -172,12 +174,17 @@ def upsert_produto(
                 marca,
                 destaque,
                 imagem_url,
-                notas,
+                notas_val,
                 flag_exemplo,
                 now,
                 now,
             ),
         )
+        if clear_notas:
+            conn.execute(
+                "UPDATE produtos SET notas = NULL WHERE id = ?",
+                (produto_id,),
+            )
 
 
 def registrar_oferta(

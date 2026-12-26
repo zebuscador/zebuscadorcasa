@@ -79,6 +79,9 @@ def _build_telegram_html(comp: dict[str, Any], site_url: str) -> str:
     lines.append("#publi")
     nome = html.escape(comp["nome"])
     lines.append(f"🏠 <b>{nome}</b>")
+    notas_txt = str(comp.get("notas") or "").strip()
+    if notas_txt:
+        lines.append(f"📌 <i>{html.escape(notas_txt)}</i>")
     lines.append("")
 
     any_applied_coupon = any(_applied_coupon(o) is not None for o in ofertas)
@@ -184,6 +187,9 @@ def _build_whatsapp_text(comp: dict[str, Any], site_url: str) -> str:
     lines.append(f"🏠 *{comp['nome']}*")
     if comp.get("destaque"):
         lines.append(f"🔥 _{comp['destaque']}_")
+    notas_txt = str(comp.get("notas") or "").strip()
+    if notas_txt:
+        lines.append(f"📌 _{notas_txt}_")
     lines.append("")
 
     any_applied_coupon = any(_applied_coupon(o) is not None for o in ofertas)
@@ -265,6 +271,10 @@ def _build_social_caption(comp: dict[str, Any]) -> str:
         )
     else:
         lines.append(f"Raio-X de preço hoje: {comp['nome']} 🏠")
+
+    notas_txt = str(comp.get("notas") or "").strip()
+    if notas_txt:
+        lines.append(f"📌 Obs.: {notas_txt}")
 
     lines.append("")
     coupon_lines: list[str] = []
