@@ -6,6 +6,9 @@ Operação enxuta e de custo **R$ 0** para garimpar ofertas reais e cupons, comp
 - **Repositório GitHub:** https://github.com/zebuscador/zebuscadorcasa
 - **Canal Telegram:** https://t.me/zebuscadorcasa
 - **Guia completo da marca e decisões atuais:** [brand/GUIA_MARCA.md](brand/GUIA_MARCA.md)
+- **Ficha oficial do personagem Zé Buscador:** [brand/personagem/FICHA_ZE_BUSCADOR.md](brand/personagem/FICHA_ZE_BUSCADOR.md)
+- **Identificação publicitária (CONAR / CDC Art. 36):** [docs/IDENTIFICACAO_CONTEUDO_PUBLICITARIO.md](docs/IDENTIFICACAO_CONTEUDO_PUBLICITARIO.md)
+- **Planejamento da próxima etapa (Concierge & Radar):** [docs/PROXIMA_ETAPA_CONCIERGE_E_RADAR.md](docs/PROXIMA_ETAPA_CONCIERGE_E_RADAR.md)
 
 ---
 
@@ -13,21 +16,22 @@ Operação enxuta e de custo **R$ 0** para garimpar ofertas reais e cupons, comp
 
 - `src/` — módulos Python da operação e automação:
   - `config.py`, `db.py` — configuração, leitura de `.env` e banco SQLite (`produtos`, `ofertas`, `historico_precos`, `cupons`, `campanhas`, `publicacoes`, `bot_state`)
-  - `link_extractor.py` — resolve links curtos (`meli.la`, `s.shopee.com.br`, `onelink.me`), extrai nome/preço/imagem/SKU e valida links pessoais de afiliado com `resolve_url_hops` e `classify_affiliate_link` (trava anti-`bit.ly` e links genéricos)
+  - `link_extractor.py` — resolve links curtos (`meli.la`, `s.shopee.com.br`, `onelink.me`), extrai preço cheio + nota Pix no ML, detecta faixa de variação de preço na Shopee (`preco_min`/`preco_max`), imagem/SKU e valida links pessoais de afiliado com `resolve_url_hops` e `classify_affiliate_link` (trava anti-`bit.ly` e links genéricos)
   - `scoring.py` — motor de Score 0–100 (Spread 45 + Cobertura 20 + Histórico multi-dia 25 + Atratividade 10)
   - `browser_researcher.py` — pesquisa assistida via Chrome/Edge local (`Playwright`) com respeito a bloqueios anti-bot
-  - `coupon_parser.py` — parser de cupons encaminhados (Telegram ML/Shopee e WhatsApp Magalu), mensagens rápidas de ofertas, campanhas de loja (`/loja`), detecção automática de anúncios encaminhados sem cupom e edição (`parse_store_campaign_message`, `parse_forwarded_campaign_message`, `parse_campaign_edit_payload`)
-  - `price_updater.py` — atualização diária de preços monitoráveis e gravação automática de histórico
+  - `coupon_parser.py` — parser de cupons encaminhados (Telegram ML/Shopee e WhatsApp Magalu) com validade ISO (`expira_em`) e cálculo de desconto (`calculate_coupon_discount`), mensagens rápidas de ofertas, campanhas de loja (`/loja`), detecção automática de anúncios encaminhados sem cupom e edição (`parse_store_campaign_message`, `parse_forwarded_campaign_message`, `parse_campaign_edit_payload`)
+  - `price_updater.py` — atualização diária de preços monitoráveis, gravação automática de histórico e proteção de preços manuais de variação da Shopee (`variacoes_manuais`)
   - `shopee_api.py` — cliente oficial plug-and-play da Shopee Affiliate Open API (GraphQL Brasil), busca inteligente Marca + SKU com espaço, retry automático (`error [10000]: System Error`), conversão automática de links (`convert_shopee_url_to_affiliate`) e diagnóstico detalhado
   - `ai_matcher.py` — auditoria multimodal via Google Gemini API (`google-genai`) com texto + foto e JSON estruturado para confirmar correspondência exata de produto na Shopee (opcional via `GEMINI_API_KEY`)
-  - `card_gen.py`, `content_gen.py` — gera `card_telegram.png` (16:9 com foto do produto), `card_feed.png` (4:5), `card_story.png` (9:16), mensagens e roteiro de vídeo
-  - `telegram_publisher.py`, `telegram_bot.py` — publicador no canal com botões inline e assistente privado (`@zebuscadorcasabot`) travado por `TELEGRAM_ADMIN_USER_ID`, com gestão de produtos, cupons (trava anti-`bit.ly` + `/link_cupom`), campanhas de loja (`/loja`, `/lojas`, `/editar_loja`, `/apagar_lojas`, Reply), `/buscar_shopee`, link `Ver oferta na Shopee`, `/subir_site`, `/ciclo` com `git_push=True`, logs no terminal/chat e `/ajuda` com exemplos
-  - `build_site.py`, `pipeline.py`, `cli.py` — exportação segura do site (sanitizando links genéricos), ciclo diário completo (`run-cycle`), `publish_site_to_github` e CLI unificada
-- `site/` — comparador estático (**Comparativos do dia**, **Lojas e campanhas em oferta** e **Cupons ativos do dia**) publicado automaticamente via `.github/workflows/pages.yml` (jobs separados `build` + `deploy` em Node.js 24)
+  - `card_gen.py`, `content_gen.py` — gera `card_telegram.png` em alta resolução (`2400×1350`, upgrade de fotos ML `-P.webp` → `-F.webp`, preço riscado quando há cupom aplicado), `card_feed.png` (4:5), `card_story.png` (9:16), mensagens e roteiro de vídeo
+  - `telegram_publisher.py`, `telegram_bot.py` — publicador no canal com botões inline e assistente privado (`@zebuscadorcasabot`) travado por `TELEGRAM_ADMIN_USER_ID`, com edição de produtos (`/editar`), triagem/publicação individual de cupons e vínculo produto ↔ cupom em 1 clique (filtrado por loja e link afiliado), avisos de variação Shopee, campanhas de loja (`/loja`, `/lojas`, `/editar_loja`, `/apagar_lojas`, Reply), `/top [N]`, `/buscar_shopee`, `/subir_site`, `/ciclo` com `git_push=True`, logs no terminal/chat e `/ajuda` com exemplos
+  - `build_site.py`, `pipeline.py`, `cli.py` — exportação segura do site (sanitizando links genéricos e cupons expirados), ciclo diário completo (`run-cycle`), `publish_site_to_github` (commit/push de `site/`) e CLI unificada
+- `site/` — comparador estático com fotos dos produtos (upgrade HD + fallback), expiração automática client-side de cupons, ordenação por maior economia (incluindo cupom em 1 loja) e 3 seções dinâmicas (**Comparativos do dia**, **Lojas e campanhas em oferta** e **Cupons ativos do dia**) publicado automaticamente via `.github/workflows/pages.yml` (jobs separados `build` + `deploy` em Node.js 24)
 - `scripts/` — utilitários Windows (`iniciar_bot.bat` recomendado para atalho, `iniciar_bot.ps1` e `instalar_agendamento.ps1`)
 - `data/` — `seed_produtos.json` e arquivos locais ignorados no Git (`ofertas.db`, `pesquisas/`)
 - `output/` — cards PNG e textos gerados por produto (ignorado no Git)
-- `brand/` — guia de marca, identidade visual e histórico de decisões
+- `brand/` — guia de marca, identidade visual, histórico de decisões e ficha/referências oficiais do personagem (`brand/personagem/`)
+- `docs/` — planejamento futuro (`PROXIMA_ETAPA_CONCIERGE_E_RADAR.md`), guia de identificação publicitária (`IDENTIFICACAO_CONTEUDO_PUBLICITARIO.md`) e PDF oficial do CONAR (`260525_GUIA_INFLUENCIADORES_CONAR_v6.pdf`)
 
 ---
 
