@@ -34,7 +34,7 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="site-header">
+  <header id="top" class="site-header">
     <div class="container header-inner">
       <div class="brand-block">
         <img class="brand-logo" src="assets/logo.png" alt="Logo Zé Buscador Casa" width="64" height="64">
@@ -77,6 +77,21 @@
     <aside id="example-banner" class="example-banner" hidden>
       <strong>Dados de exemplo ativos:</strong> os produtos abaixo são modelos iniciais de demonstração. Atualize com preços e links reais via CLI (<code>add-product</code> / <code>add-offer</code>) e rode <code>build-site</code> antes de publicar.
     </aside>
+
+    <nav id="quick-nav" class="quick-nav" aria-label="Navegação rápida das seções" hidden>
+      <a id="qnav-offers" class="quick-nav-link" href="#offers-heading">
+        <span>🏷️ Comparativos</span>
+        <span id="qnav-offers-count" class="quick-nav-count">0</span>
+      </a>
+      <a id="qnav-coupons" class="quick-nav-link quick-nav-coupon" href="#coupons-heading" hidden>
+        <span>🎟️ Cupons Exclusivos</span>
+        <span id="qnav-coupons-count" class="quick-nav-count">0</span>
+      </a>
+      <a id="qnav-campaigns" class="quick-nav-link" href="#campaigns-heading" hidden>
+        <span>🏪 Lojas em Oferta</span>
+        <span id="qnav-campaigns-count" class="quick-nav-count">0</span>
+      </a>
+    </nav>
 
     <section class="controls-panel" aria-label="Busca e filtros de comparativos">
       <search>
@@ -124,7 +139,10 @@
     <section id="campaigns-section" class="campaigns-section" aria-labelledby="campaigns-heading" hidden>
       <div class="section-header">
         <h2 id="campaigns-heading" class="section-title">Lojas e campanhas em oferta</h2>
-        <p id="campaigns-status" class="section-subtitle"></p>
+        <div class="section-header-meta">
+          <p id="campaigns-status" class="section-subtitle"></p>
+          <a class="back-top-link" href="#top">↑ Topo</a>
+        </div>
       </div>
       <div id="campaigns-grid" class="campaigns-grid"></div>
     </section>
@@ -132,7 +150,10 @@
     <section id="coupons-section" class="coupons-section" aria-labelledby="coupons-heading" hidden>
       <div class="section-header">
         <h2 id="coupons-heading" class="section-title">Cupons Exclusivos Zé Buscador</h2>
-        <p id="coupons-status" class="section-subtitle"></p>
+        <div class="section-header-meta">
+          <p id="coupons-status" class="section-subtitle"></p>
+          <a class="back-top-link" href="#top">↑ Topo</a>
+        </div>
       </div>
       <div id="coupons-grid" class="coupons-grid"></div>
     </section>

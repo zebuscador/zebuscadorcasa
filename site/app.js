@@ -13,6 +13,13 @@
 
   const els = {
     banner: document.getElementById("example-banner"),
+    quickNav: document.getElementById("quick-nav"),
+    qnavOffers: document.getElementById("qnav-offers"),
+    qnavOffersCount: document.getElementById("qnav-offers-count"),
+    qnavCoupons: document.getElementById("qnav-coupons"),
+    qnavCouponsCount: document.getElementById("qnav-coupons-count"),
+    qnavCampaigns: document.getElementById("qnav-campaigns"),
+    qnavCampaignsCount: document.getElementById("qnav-campaigns-count"),
     searchInput: document.getElementById("search-input"),
     sortSelect: document.getElementById("sort-select"),
     filterForm: document.getElementById("filter-form"),
@@ -932,6 +939,23 @@
     });
   }
 
+  function renderQuickNav() {
+    if (!els.quickNav) return;
+    const totalOffers = state.produtos.length;
+    const totalCoupons = state.cupons.length;
+    const totalCampaigns = state.campanhas.length;
+
+    if (els.qnavOffersCount) els.qnavOffersCount.textContent = String(totalOffers);
+    if (els.qnavCouponsCount) els.qnavCouponsCount.textContent = String(totalCoupons);
+    if (els.qnavCampaignsCount) els.qnavCampaignsCount.textContent = String(totalCampaigns);
+
+    if (els.qnavOffers) els.qnavOffers.hidden = totalOffers === 0;
+    if (els.qnavCoupons) els.qnavCoupons.hidden = totalCoupons === 0;
+    if (els.qnavCampaigns) els.qnavCampaigns.hidden = totalCampaigns === 0;
+
+    els.quickNav.hidden = totalCoupons === 0 && totalCampaigns === 0;
+  }
+
   function hydrate(payload) {
     const rawProds = Array.isArray(payload.produtos) ? payload.produtos : [];
     state.produtos = rawProds.map(normalizeProduct);
@@ -955,6 +979,7 @@
       }
     }
 
+    renderQuickNav();
     renderCategories();
     renderGrid();
     renderCampaigns();

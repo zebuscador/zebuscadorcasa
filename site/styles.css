@@ -20,6 +20,12 @@
   box-sizing: border-box;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
 body {
   margin: 0;
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -163,6 +169,82 @@ main {
   font-size: 0.95rem;
 }
 
+.quick-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 1.15rem;
+}
+
+.quick-nav[hidden],
+.quick-nav-link[hidden] {
+  display: none;
+}
+
+.quick-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 42px;
+  padding: 0.45rem 0.9rem;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--borda);
+  background-color: var(--superficie);
+  color: var(--carvao);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: 0 2px 8px rgba(31, 29, 26, 0.04);
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+}
+
+.quick-nav-link:hover {
+  border-color: var(--terracota);
+  transform: translateY(-1px);
+}
+
+.quick-nav-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.55rem;
+  height: 1.45rem;
+  padding-inline: 0.4rem;
+  border-radius: var(--radius-pill);
+  background-color: var(--creme);
+  border: 1px solid var(--borda);
+  color: var(--carvao);
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.quick-nav-link.quick-nav-coupon {
+  background-color: var(--ambar-claro);
+  border-color: #eab308;
+  color: var(--ambar);
+}
+
+.quick-nav-link.quick-nav-coupon:hover {
+  border-color: var(--ambar);
+}
+
+.quick-nav-link.quick-nav-coupon .quick-nav-count {
+  background-color: var(--ambar);
+  border-color: var(--ambar);
+  color: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quick-nav-link {
+    transition: none;
+  }
+
+  .quick-nav-link:hover {
+    transform: none;
+  }
+}
+
 .controls-panel {
   background-color: var(--superficie);
   border: 1.5px solid var(--borda);
@@ -254,6 +336,7 @@ main {
 .section-title {
   margin: 0 0 1rem;
   font-size: 1.35rem;
+  scroll-margin-top: 1.25rem;
 }
 
 .price-notice {
@@ -689,6 +772,24 @@ main {
   margin: 0;
   font-size: 0.9rem;
   color: var(--cinza);
+}
+
+.section-header-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.back-top-link {
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--terracota-escura);
+}
+
+.back-top-link:hover {
+  text-decoration: underline;
 }
 
 .coupons-grid {
