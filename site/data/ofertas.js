@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-27T21:23:32+00:00",
+  "gerado_em": "2026-12-27T22:07:21+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -1357,6 +1357,57 @@ window.__OFERTAS_DATA__ = {
     }
   ],
   "cupons": [
+    {
+      "id": 17,
+      "marketplace": "Mercado Livre",
+      "codigo": "ECONOMIZAMAIS25",
+      "desconto_texto": "25% OFF",
+      "compra_minima": null,
+      "desconto_maximo": "R$500",
+      "validade": null,
+      "link": "https://meli.la/1J3Y3mn",
+      "origem": "Painel Web Local",
+      "observacoes": null,
+      "ativo": 1,
+      "criado_em": "2026-12-27T21:35:06+00:00",
+      "atualizado_em": "2026-12-27T22:07:13+00:00",
+      "titulo": null,
+      "expira_em": null
+    },
+    {
+      "id": 18,
+      "marketplace": "Mercado Livre",
+      "codigo": "ECONOMIACOMMELI25",
+      "desconto_texto": "25% OFF",
+      "compra_minima": null,
+      "desconto_maximo": "R$500",
+      "validade": null,
+      "link": "https://meli.la/1BB2j99",
+      "origem": "Painel Web Local",
+      "observacoes": null,
+      "ativo": 1,
+      "criado_em": "2026-12-27T21:35:07+00:00",
+      "atualizado_em": "2026-12-27T22:06:56+00:00",
+      "titulo": null,
+      "expira_em": null
+    },
+    {
+      "id": 19,
+      "marketplace": "Mercado Livre",
+      "codigo": "AQUITEMCUPOM22",
+      "desconto_texto": "22% OFF",
+      "compra_minima": null,
+      "desconto_maximo": "R$500",
+      "validade": null,
+      "link": "https://meli.la/222Tiqd",
+      "origem": "Painel Web Local",
+      "observacoes": null,
+      "ativo": 1,
+      "criado_em": "2026-12-27T21:35:08+00:00",
+      "atualizado_em": "2026-12-27T22:06:38+00:00",
+      "titulo": null,
+      "expira_em": null
+    },
     {
       "id": 6,
       "marketplace": "Mercado Livre",
