@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-27T19:12:27+00:00",
+  "gerado_em": "2026-12-27T19:20:40+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -1303,6 +1303,23 @@ window.__OFERTAS_DATA__ = {
     }
   ],
   "cupons": [
+    {
+      "id": 6,
+      "marketplace": "Mercado Livre",
+      "codigo": "OFERTASELECIONADA",
+      "desconto_texto": "25% OFF",
+      "compra_minima": "R$1",
+      "desconto_maximo": "R$500",
+      "validade": "01/01",
+      "link": "https://meli.la/1W8MnfP",
+      "origem": "Telegram/WhatsApp",
+      "observacoes": null,
+      "ativo": 1,
+      "criado_em": "2026-12-18T03:27:28+00:00",
+      "atualizado_em": "2026-12-27T19:14:41+00:00",
+      "titulo": "Várias Categorias",
+      "expira_em": "2027-01-01"
+    },
     {
       "id": 7,
       "marketplace": "Mercado Livre",
