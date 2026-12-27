@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-27T18:33:24+00:00",
+  "gerado_em": "2026-12-27T18:48:53+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -1303,6 +1303,40 @@ window.__OFERTAS_DATA__ = {
     }
   ],
   "cupons": [
+    {
+      "id": 8,
+      "marketplace": "Mercado Livre",
+      "codigo": "SOUVIP22",
+      "desconto_texto": "22% OFF",
+      "compra_minima": "R$1",
+      "desconto_maximo": "R$500",
+      "validade": "09/01",
+      "link": "https://meli.la/1nTbbvp",
+      "origem": "Telegram/WhatsApp",
+      "observacoes": null,
+      "ativo": 1,
+      "criado_em": "2026-12-18T03:27:30+00:00",
+      "atualizado_em": "2026-12-27T18:41:43+00:00",
+      "titulo": "Várias Categorias",
+      "expira_em": "2027-01-09"
+    },
+    {
+      "id": 9,
+      "marketplace": "Mercado Livre",
+      "codigo": "ECONOMIANACOMPRA25",
+      "desconto_texto": "25% OFF",
+      "compra_minima": "R$1",
+      "desconto_maximo": "R$500",
+      "validade": "30/01",
+      "link": "https://meli.la/2EZ7q9B",
+      "origem": "Telegram/WhatsApp",
+      "observacoes": null,
+      "ativo": 1,
+      "criado_em": "2026-12-18T03:27:31+00:00",
+      "atualizado_em": "2026-12-27T18:39:19+00:00",
+      "titulo": "Várias Categorias",
+      "expira_em": "2027-01-30"
+    },
     {
       "id": 16,
       "marketplace": "Mercado Livre",
