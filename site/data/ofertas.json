@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-27T14:21:54+00:00",
+  "gerado_em": "2026-12-27T14:29:03+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -7,6 +7,85 @@
     "telegram": "https://t.me/zebuscadorcasa"
   },
   "produtos": [
+    {
+      "id": "tomada-inteligente-wi-fi-neo-smart-home-avant",
+      "nome": "Tomada Inteligente Wi-Fi Neo Smart Home Avant 20A Alexa Google",
+      "categoria": "Casa | Automação",
+      "marca": null,
+      "destaque": null,
+      "imagem_url": "https://http2.mlstatic.com/D_NQ_NP_631664-MLA111954291911_052026-P.webp",
+      "notas": null,
+      "is_exemplo": false,
+      "criado_em": "2026-12-27T14:27:23+00:00",
+      "atualizado_em": "2026-12-27T14:28:27+00:00",
+      "ofertas": [
+        {
+          "id": 137,
+          "produto_id": "tomada-inteligente-wi-fi-neo-smart-home-avant",
+          "marketplace": "Mercado Livre",
+          "preco": 47.9,
+          "preco_anterior": null,
+          "cupom": "AVANT20OFF",
+          "link_afiliado": "https://meli.la/2GNrR8a",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-27T14:27:23+00:00",
+          "ativa": 1,
+          "preco_final": 38.32,
+          "cupom_info": {
+            "id": 16,
+            "codigo": "AVANT20OFF",
+            "marketplace": "Mercado Livre",
+            "titulo": "Iluminação",
+            "desconto_texto": "20% OFF",
+            "compra_minima": null,
+            "desconto_maximo": null,
+            "validade": "31/12",
+            "expira_em": "2026-12-31",
+            "aplicavel": true,
+            "desconto_reais": 9.58,
+            "preco_com_cupom": 38.32,
+            "motivo_nao_aplicavel": null
+          }
+        }
+      ],
+      "melhor_oferta": {
+        "id": 137,
+        "produto_id": "tomada-inteligente-wi-fi-neo-smart-home-avant",
+        "marketplace": "Mercado Livre",
+        "preco": 47.9,
+        "preco_anterior": null,
+        "cupom": "AVANT20OFF",
+        "link_afiliado": "https://meli.la/2GNrR8a",
+        "vendedor": null,
+        "frete_info": null,
+        "coletado_em": "2026-12-27T14:27:23+00:00",
+        "ativa": 1,
+        "preco_final": 38.32,
+        "cupom_info": {
+          "id": 16,
+          "codigo": "AVANT20OFF",
+          "marketplace": "Mercado Livre",
+          "titulo": "Iluminação",
+          "desconto_texto": "20% OFF",
+          "compra_minima": null,
+          "desconto_maximo": null,
+          "validade": "31/12",
+          "expira_em": "2026-12-31",
+          "aplicavel": true,
+          "desconto_reais": 9.58,
+          "preco_com_cupom": 38.32,
+          "motivo_nao_aplicavel": null
+        }
+      },
+      "maior_preco": 38.32,
+      "economia_reais": 0.0,
+      "economia_pct": 0.0,
+      "menor_historico": null,
+      "media_historica": null,
+      "total_registros_historico": 1,
+      "eh_menor_historico": false
+    },
     {
       "id": "torneira-de-cozinha-monocomando-fabrimar",
       "nome": "Torneira de Cozinha Monocomando Fabrimar Pratika Plus para Mesa",
