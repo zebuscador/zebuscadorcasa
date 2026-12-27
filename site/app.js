@@ -719,16 +719,29 @@
     cupons.forEach(function (cupom, idx) {
       const card = createEl("article", "coupon-card");
 
+      const head = createEl("header", "coupon-ticket-head");
       const top = createEl("div", "coupon-top");
       top.appendChild(createEl("span", "badge badge-cat", cupom.marketplace || "Loja"));
-      if (cupom.desconto_texto) {
-        top.appendChild(createEl("span", "badge badge-discount", cupom.desconto_texto));
-      }
-      card.appendChild(top);
+      top.appendChild(createEl("span", "badge badge-coupon-active", "CUPOM ATIVO"));
+      head.appendChild(top);
+
+      head.appendChild(
+        createEl(
+          "h3",
+          "coupon-hero-discount",
+          cupom.desconto_texto || "Cupom de desconto"
+        )
+      );
 
       if (cupom.titulo) {
-        card.appendChild(createEl("p", "coupon-title", cupom.titulo));
+        head.appendChild(createEl("p", "coupon-title", cupom.titulo));
       }
+      card.appendChild(head);
+
+      const body = createEl("div", "coupon-ticket-body");
+
+      const codeBox = createEl("div", "coupon-code-box");
+      codeBox.appendChild(createEl("span", "coupon-code-label", "Código do cupom"));
 
       const codeRow = createEl("div", "coupon-code-row");
       const codeId = "coupon-code-" + idx;
@@ -751,24 +764,26 @@
       copyWrap.appendChild(tip);
 
       codeRow.appendChild(copyWrap);
-      card.appendChild(codeRow);
+      codeBox.appendChild(codeRow);
+      body.appendChild(codeBox);
 
       const rules = formatCouponRules(cupom);
       if (rules.length > 0) {
-        card.appendChild(createEl("p", "coupon-meta", rules.join(" • ")));
+        body.appendChild(createEl("p", "coupon-meta", rules.join(" • ")));
       } else {
-        card.appendChild(createEl("p", "coupon-meta", "Aplicável na lista de produtos elegíveis."));
+        body.appendChild(createEl("p", "coupon-meta", "Aplicável na lista de produtos elegíveis."));
       }
 
-      card.appendChild(
+      body.appendChild(
         createEl(
           "p",
           "coupon-cart-note",
           "💡 Copie o código e aplique no carrinho antes de finalizar para ativar o desconto."
         )
       );
+      card.appendChild(body);
 
-      const footer = createEl("div", "coupon-footer");
+      const footer = createEl("footer", "coupon-footer");
       footer.appendChild(createEl("span", null, cupom.origem ? "Fonte oficial" : "Cupom monitorado"));
       if (cupom.link) {
         const link = createEl("a", "coupon-link", "Ver produtos elegíveis");

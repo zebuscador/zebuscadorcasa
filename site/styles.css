@@ -645,20 +645,69 @@ main {
 
 .coupons-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 1.1rem;
+  align-items: stretch;
 }
 
 .coupon-card {
+  container-type: inline-size;
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
-  gap: 0.7rem;
-  padding-block: 1rem;
-  padding-inline: 1.1rem;
+  grid-template-rows: auto 1fr auto;
+  padding: 0;
+  overflow: clip;
   border-radius: var(--radius-card);
   background-color: var(--superficie);
   border: 1.5px solid var(--borda);
-  box-shadow: 0 6px 18px rgba(31, 29, 26, 0.04);
+  border-top: 5px solid var(--terracota);
+  box-shadow: 0 8px 22px rgba(31, 29, 26, 0.06);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.coupon-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px rgba(31, 29, 26, 0.09);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coupon-card {
+    transition: none;
+  }
+
+  .coupon-card:hover {
+    transform: none;
+  }
+}
+
+.coupon-ticket-head {
+  position: relative;
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.95rem 1.1rem 1rem;
+  background: linear-gradient(180deg, #fffaf4 0%, #f8ede0 100%);
+  border-bottom: 1.5px dashed #d8c8b6;
+}
+
+.coupon-ticket-head::before,
+.coupon-ticket-head::after {
+  content: "";
+  position: absolute;
+  bottom: -10px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: var(--creme);
+  border: 1.5px solid var(--borda);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.coupon-ticket-head::before {
+  left: -11px;
+}
+
+.coupon-ticket-head::after {
+  right: -11px;
 }
 
 .coupon-top {
@@ -674,12 +723,54 @@ main {
   color: var(--ambar);
 }
 
+.badge-coupon-active {
+  background-color: var(--ambar);
+  color: #ffffff;
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.coupon-hero-discount {
+  margin: 0.25rem 0 0;
+  font-size: clamp(1.45rem, 8cqi, 1.9rem);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--verde);
+  text-transform: uppercase;
+}
+
 .coupon-title {
   margin: 0;
-  font-size: 0.96rem;
-  font-weight: 700;
-  line-height: 1.35;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.3;
   color: var(--carvao);
+}
+
+.coupon-ticket-body {
+  display: grid;
+  align-content: start;
+  gap: 0.7rem;
+  padding: 1rem 1.1rem 0.9rem;
+}
+
+.coupon-code-box {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 12px;
+  border: 1.5px dashed var(--ambar);
+  background-color: var(--ambar-claro);
+}
+
+.coupon-code-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ambar);
 }
 
 .coupon-code-row {
@@ -695,6 +786,14 @@ main {
   background-color: var(--creme);
 }
 
+.coupon-card .coupon-code-row {
+  gap: 0.55rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+}
+
 .coupon-code {
   min-inline-size: 0;
   overflow-wrap: anywhere;
@@ -702,6 +801,11 @@ main {
   font-weight: 800;
   letter-spacing: 0.04em;
   color: var(--carvao);
+}
+
+.coupon-card .coupon-code {
+  font-size: 1.12rem;
+  letter-spacing: 0.05em;
 }
 
 .copy-wrap {
@@ -798,14 +902,14 @@ main {
 
 .coupon-cart-note {
   margin: 0;
-  padding: 0.45rem 0.6rem;
-  border-radius: 9px;
-  background-color: #fffaf3;
-  border: 1px solid #f0d7b8;
-  font-size: 0.8rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 10px;
+  background-color: var(--verde-claro);
+  border: 1px solid #bfe3d3;
+  font-size: 0.79rem;
   font-weight: 600;
   line-height: 1.35;
-  color: var(--carvao);
+  color: #15593d;
 }
 
 .coupon-footer {
@@ -819,9 +923,16 @@ main {
   color: var(--cinza);
 }
 
+.coupon-card .coupon-footer {
+  flex-wrap: wrap;
+  padding: 0.75rem 1.1rem 0.95rem;
+  background-color: #fcfaf7;
+}
+
 .coupon-link {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-block-size: 36px;
   padding-block: 0.25rem;
   padding-inline: 0.7rem;
@@ -834,6 +945,18 @@ main {
 
 .coupon-link:hover {
   filter: brightness(0.92);
+}
+
+@container (max-width: 280px) {
+  .coupon-card .coupon-footer {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+
+  .coupon-card .coupon-link {
+    width: 100%;
+  }
 }
 
 .faq-section {
