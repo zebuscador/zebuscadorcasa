@@ -14,7 +14,7 @@ from typing import Any
 import requests
 
 from src.build_site import build_site_data
-from src.card_gen import generate_cards_for_product
+from src.card_gen import generate_cards_for_product, generate_coupon_card
 from src.config import (
     BRAND_HANDLE,
     BRAND_NAME,
@@ -88,7 +88,11 @@ from src.shopee_api import (
     search_shopee_offers,
     search_shopee_shops,
 )
-from src.telegram_publisher import publish_to_telegram
+from src.telegram_publisher import (
+    PHOTO_CAPTION_LIMIT,
+    _visible_html_length,
+    publish_to_telegram,
+)
 
 FILTER_ALIASES = {
     "ml": "Mercado Livre",
@@ -329,6 +333,7 @@ def _send_single_coupon_preview(
     client: TelegramBotClient,
     admin_chat_id: int,
     cupom: dict[str, Any],
+    output_dir: Path = OUTPUT_DIR,
 ) -> None:
     cid = int(cupom["id"])
     body, _ = _format_single_coupon_post(cupom)
@@ -352,13 +357,20 @@ def _send_single_coupon_preview(
             ],
         ]
     }
-    client.send_text(
-        admin_chat_id,
+    caption = (
         body
-        + "\n\n🌐 <i>Já salvo no site local (use /subir_site para publicar).</i>",
-        reply_markup=keyboard,
-        disable_preview=True,
+        + "\n\n🌐 <i>Já salvo no site local (use /subir_site para publicar).</i>"
     )
+    if _visible_html_length(caption) <= PHOTO_CAPTION_LIMIT:
+        card_path = generate_coupon_card(cupom, output_dir=output_dir)
+        client.send_photo(admin_chat_id, card_path, caption, reply_markup=keyboard)
+    else:
+        client.send_text(
+            admin_chat_id,
+            caption,
+            reply_markup=keyboard,
+            disable_preview=True,
+        )
 
 
 def _send_pending_coupons_triage(
@@ -3714,13 +3726,22 @@ def _handle_callback(
         env = load_env()
         target_channel = env.get("TELEGRAM_CHAT_ID") or BRAND_HANDLE
         try:
-            res = client.send_text(
-                target_channel,
-                body,
-                parse_mode="HTML",
-                reply_markup=channel_kb,
-                disable_preview=True,
-            )
+            if _visible_html_length(body) <= PHOTO_CAPTION_LIMIT:
+                card_path = generate_coupon_card(cp, output_dir=output_dir)
+                res = client.send_photo(
+                    target_channel,
+                    card_path,
+                    body,
+                    reply_markup=channel_kb,
+                )
+            else:
+                res = client.send_text(
+                    target_channel,
+                    body,
+                    parse_mode="HTML",
+                    reply_markup=channel_kb,
+                    disable_preview=True,
+                )
             msg_id = (res.get("result") or {}).get("message_id", "")
             client.clear_buttons(chat_id, message_id)
             client.answer_callback(cb_id, "Cupom publicado!")

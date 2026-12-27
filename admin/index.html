@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Zé Buscador Casa — Painel Web Local</title>
+  <link rel="icon" type="image/png" href="/assets/favicon.png">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <img src="/assets/logo.png" alt="Logo Zé Buscador Casa" width="44" height="44" class="brand-logo">
+        <div>
+          <p class="brand-kicker">@zebuscadorcasa • Painel Local (127.0.0.1)</p>
+          <h1>Zé Buscador Casa</h1>
+        </div>
+      </div>
+      <div class="global-actions">
+        <button type="button" class="btn btn-secondary" id="btn-refresh-prices">🔄 Atualizar preços</button>
+        <button type="button" class="btn btn-secondary" id="btn-push-site">🌐 Subir site</button>
+        <button type="button" class="btn btn-primary" id="btn-run-cycle">⚡ Ciclo completo</button>
+        <button type="button" class="btn btn-secondary" id="btn-top-week">🏆 Top</button>
+        <a class="btn btn-ghost" id="link-public-site" href="https://zebuscador.github.io/zebuscadorcasa/" target="_blank" rel="noopener noreferrer">Site no ar ↗</a>
+      </div>
+    </div>
+    <div class="container status-strip" id="status-strip">
+      <span class="status-pill" id="stat-produtos">Produtos: —</span>
+      <span class="status-pill" id="stat-cupons">Cupons prontos: —</span>
+      <span class="status-pill" id="stat-pendentes">Pendentes: —</span>
+      <span class="status-pill" id="stat-campanhas">Campanhas: —</span>
+      <span class="status-pill" id="stat-shopee">Shopee API: —</span>
+      <span class="status-pill" id="stat-gemini">Gemini IA: —</span>
+      <span class="status-pill" id="stat-telegram">Telegram: —</span>
+    </div>
+  </header>
+
+  <div class="container toast-bar-wrap">
+    <div id="global-status" class="global-status" role="status" aria-live="polite" hidden></div>
+  </div>
+
+  <main class="container main-shell">
+    <div class="tablist" role="tablist" aria-label="Seções do painel">
+      <button type="button" role="tab" id="tab-rotina" aria-selected="true" tabindex="0">📅 Rotina do Dia</button>
+      <button type="button" role="tab" id="tab-produtos" aria-selected="false" tabindex="-1">📦 Produtos</button>
+      <button type="button" role="tab" id="tab-cupons" aria-selected="false" tabindex="-1">🎟 Cupons</button>
+      <button type="button" role="tab" id="tab-campanhas" aria-selected="false" tabindex="-1">🏪 Lojas / Campanhas</button>
+      <button type="button" role="tab" id="tab-shopee" aria-selected="false" tabindex="-1">💸 Garimpo Shopee</button>
+    </div>
+
+    <!-- ABA ROTINA DO DIA (CALENDÁRIO DIÁRIO) -->
+    <section role="tabpanel" id="panel-rotina" aria-labelledby="tab-rotina">
+      <div class="panel-inner">
+        <div class="panel-card cal-header">
+          <div class="cal-header-top">
+            <div>
+              <h2 id="cal-heading">Rotina do Dia</h2>
+              <p id="cal-subtitle" class="muted">Carregando grade de publicações...</p>
+            </div>
+            <div class="cal-controls">
+              <label for="cal-date" class="sr-only">Escolher data</label>
+              <input type="date" id="cal-date" class="cal-date-input">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-cal-today">Hoje</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-cal-refresh">🔄 Atualizar</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-cal-reset">↺ Zerar dia</button>
+            </div>
+          </div>
+          <div class="cal-progress-wrap">
+            <div class="progress-bar" role="progressbar" id="cal-progress-bar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div class="progress-fill" id="cal-progress-fill" style="width: 0%;"></div>
+            </div>
+            <span id="cal-progress-text" class="cal-progress-text">0/0 tarefas concluídas</span>
+          </div>
+        </div>
+
+        <div id="cal-alerts" class="cal-alerts" hidden></div>
+
+        <div id="cal-timeline" class="cal-timeline"></div>
+
+        <div class="cal-footer-grid">
+          <div class="panel-card">
+            <h3>🔍 Filtro da Lupa do Zé (20s antes de postar)</h3>
+            <ul class="cal-tip-list">
+              <li><strong>Nicho 100%:</strong> Casa, Cozinha ou Eletroportáteis? Se não for, descarte.</li>
+              <li><strong>Prova social:</strong> nota ≥ 4,6★, boas vendas e preço/estoque conferidos <em>agora</em>.</li>
+              <li><strong>Motivo pra clicar:</strong> cupom real, diferença grande entre lojas ou isca irresistível.</li>
+              <li><strong>Transparência:</strong> <code>#publi</code> no início, sem <code>bit.ly</code> e aviso de colar cupom no carrinho.</li>
+            </ul>
+          </div>
+          <div class="panel-card">
+            <h3>✅ Publicados hoje no Telegram</h3>
+            <div id="cal-published-today" class="cal-published-list">
+              <p class="muted">Nenhuma publicação registrada ainda nesta data.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA PRODUTOS -->
+    <section role="tabpanel" id="panel-produtos" aria-labelledby="tab-produtos" hidden>
+      <div class="panel-inner">
+        <div class="panel-toolbar">
+          <div class="search-wrap">
+            <label for="prod-search" class="sr-only">Buscar produto</label>
+            <input type="search" id="prod-search" placeholder="Filtrar por nome, categoria, marca ou obs...">
+          </div>
+          <button type="button" class="btn btn-primary" id="btn-new-product">➕ Novo produto / links</button>
+        </div>
+        <div id="products-grid" class="cards-grid"></div>
+      </div>
+    </section>
+
+    <!-- ABA CUPONS -->
+    <section role="tabpanel" id="panel-cupons" aria-labelledby="tab-cupons" hidden>
+      <div class="panel-inner">
+        <div class="panel-card">
+          <h2>Importar cupons encaminhados</h2>
+          <p class="muted">Cole mensagens do Telegram/WhatsApp. Links genéricos (<code>bit.ly</code>) ficam retidos como pendentes até você vincular seu link pessoal de afiliado.</p>
+          <form id="form-import-coupons" class="stack-form">
+            <label for="input-coupons-text" class="sr-only">Texto dos cupons</label>
+            <textarea id="input-coupons-text" rows="4" placeholder="Cole aqui a mensagem de cupom (ML, Shopee ou Magalu)..."></textarea>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary">Importar cupons</button>
+              <button type="button" class="btn btn-secondary" id="btn-coupons-digest">📋 Resumo de cupons prontos</button>
+            </div>
+          </form>
+        </div>
+
+        <h2 class="section-heading">⏳ Cupons pendentes (aguardando seu link afiliado)</h2>
+        <div id="coupons-pending-list" class="list-stack"></div>
+
+        <h2 class="section-heading">✅ Cupons prontos (ativos no site e para vincular em produtos)</h2>
+        <div id="coupons-ready-list" class="list-stack"></div>
+      </div>
+    </section>
+
+    <!-- ABA CAMPANHAS / LOJAS -->
+    <section role="tabpanel" id="panel-campanhas" aria-labelledby="tab-campanhas" hidden>
+      <div class="panel-inner">
+        <div class="panel-card">
+          <h2 id="campaign-form-title">Nova loja / campanha em oferta</h2>
+          <form id="form-campaign" class="grid-form">
+            <input type="hidden" id="camp-id">
+            <div class="field">
+              <label for="camp-titulo">Título da campanha *</label>
+              <input type="text" id="camp-titulo" required placeholder="Ex.: Loja Oficial Avant (Iluminação)">
+            </div>
+            <div class="field">
+              <label for="camp-mkt">Loja</label>
+              <select id="camp-mkt">
+                <option value="Mercado Livre">Mercado Livre</option>
+                <option value="Shopee">Shopee</option>
+                <option value="Magalu">Magalu</option>
+                <option value="Amazon">Amazon</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="camp-desconto">Desconto / Chamada</label>
+              <input type="text" id="camp-desconto" placeholder="Ex.: 20% OFF na loja toda">
+            </div>
+            <div class="field">
+              <label for="camp-cupom">Cupom (opcional)</label>
+              <input type="text" id="camp-cupom" placeholder="Ex.: AVANT20OFF">
+            </div>
+            <div class="field">
+              <label for="camp-validade">Validade (opcional)</label>
+              <input type="text" id="camp-validade" placeholder="Ex.: 31/12">
+            </div>
+            <div class="field field-wide">
+              <label for="camp-link">Link afiliado pessoal *</label>
+              <input type="url" id="camp-link" required placeholder="https://meli.la/... ou link Shopee/Magalu">
+            </div>
+            <div class="field field-full">
+              <label for="camp-desc">Descrição</label>
+              <textarea id="camp-desc" rows="3" placeholder="Texto curto destacando o que vale a pena na campanha..."></textarea>
+            </div>
+            <div class="form-actions field-full">
+              <button type="submit" class="btn btn-primary" id="btn-save-campaign">Salvar campanha</button>
+              <button type="button" class="btn btn-ghost" id="btn-cancel-campaign" hidden>Cancelar edição</button>
+            </div>
+          </form>
+        </div>
+
+        <h2 class="section-heading">Campanhas ativas</h2>
+        <div id="campaigns-list" class="cards-grid"></div>
+      </div>
+    </section>
+
+    <!-- ABA GARIMPO SHOPEE -->
+    <section role="tabpanel" id="panel-shopee" aria-labelledby="tab-shopee" hidden>
+      <div class="panel-inner">
+        <div class="panel-card">
+          <h2>Buscar produtos na Shopee Affiliate Open API</h2>
+          <form id="form-shopee-search" class="inline-form">
+            <label for="shopee-q" class="sr-only">Termo de busca Shopee</label>
+            <input type="search" id="shopee-q" required placeholder="Ex.: pote hermetico, mop giratorio, chaleira eletrica">
+            <label class="checkbox-label">
+              <input type="checkbox" id="shopee-extra" checked>
+              Comissão Extra (mais vendidos)
+            </label>
+            <button type="submit" class="btn btn-primary">Buscar</button>
+          </form>
+          <div class="quick-search-row">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-shopee-shops">🏪 Lojas com comissão turbinada (cozinha)</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-shopee-camps">🎯 Campanhas / categorias Casa</button>
+          </div>
+        </div>
+        <div id="shopee-results" class="cards-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL: NOVO PRODUTO -->
+  <dialog id="dialog-new-product" aria-labelledby="dlg-new-prod-title" closedby="any">
+    <div class="dialog-header">
+      <h1 id="dlg-new-prod-title">Cadastrar produto / comparativo</h1>
+      <button type="button" class="btn-icon" data-close-dialog="dialog-new-product" aria-label="Fechar">✕</button>
+    </div>
+    <form id="form-new-product" class="stack-form">
+      <p class="muted">Cole um ou mais links (ex.: <code>https://meli.la/...</code>, ou <code>249,90 | https://s.shopee.com.br/...</code>) ou preencha os campos abaixo.</p>
+      <div class="field">
+        <label for="new-prod-texto">Links / texto rápido</label>
+        <textarea id="new-prod-texto" rows="4" autofocus placeholder="Categoria: Cozinha & Eletroportáteis&#10;https://meli.la/...&#10;Obs: Somente 220V"></textarea>
+      </div>
+      <div class="grid-form compact">
+        <div class="field">
+          <label for="new-prod-cat">Categoria padrão</label>
+          <input type="text" id="new-prod-cat" placeholder="Casa & Cozinha">
+        </div>
+        <div class="field">
+          <label for="new-prod-obs">Observação (ex.: 220V)</label>
+          <input type="text" id="new-prod-obs" placeholder="Opcional">
+        </div>
+        <div class="field field-wide">
+          <label for="new-prod-nome">Nome manual (opcional)</label>
+          <input type="text" id="new-prod-nome" placeholder="Deixe vazio para detectar pelo link">
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-close-dialog="dialog-new-product">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Salvar produto</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: EDITAR PRODUTO -->
+  <dialog id="dialog-edit-product" aria-labelledby="dlg-edit-prod-title" closedby="any">
+    <div class="dialog-header">
+      <h1 id="dlg-edit-prod-title">Editar produto</h1>
+      <button type="button" class="btn-icon" data-close-dialog="dialog-edit-product" aria-label="Fechar">✕</button>
+    </div>
+    <form id="form-edit-product" class="stack-form">
+      <input type="hidden" id="edit-prod-id">
+      <div class="grid-form compact">
+        <div class="field field-full">
+          <label for="edit-prod-nome">Nome</label>
+          <input type="text" id="edit-prod-nome" required autofocus>
+        </div>
+        <div class="field">
+          <label for="edit-prod-cat">Categoria</label>
+          <input type="text" id="edit-prod-cat" required>
+        </div>
+        <div class="field">
+          <label for="edit-prod-marca">Marca</label>
+          <input type="text" id="edit-prod-marca">
+        </div>
+        <div class="field">
+          <label for="edit-prod-destaque">Destaque</label>
+          <input type="text" id="edit-prod-destaque" placeholder="Ex.: Mais vendido">
+        </div>
+        <div class="field field-full">
+          <label for="edit-prod-obs">Observação (aparece nos cards, site, Telegram e WhatsApp)</label>
+          <input type="text" id="edit-prod-obs" placeholder="Ex.: Preço válido para a versão 220V (deixe vazio para limpar)">
+        </div>
+        <div class="field field-full">
+          <label for="edit-prod-img">URL da imagem</label>
+          <input type="url" id="edit-prod-img" placeholder="https://...">
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-close-dialog="dialog-edit-product">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Salvar alterações</button>
+      </div>
+    </form>
+
+    <hr class="divider">
+    <form id="form-add-offer-existing" class="stack-form">
+      <h3>Adicionar ou trocar loja neste produto</h3>
+      <div class="grid-form compact">
+        <div class="field field-wide">
+          <label for="add-offer-url">Link afiliado da nova loja *</label>
+          <input type="url" id="add-offer-url" required placeholder="https://meli.la/... ou https://s.shopee.com.br/...">
+        </div>
+        <div class="field">
+          <label for="add-offer-preco">Preço manual (opcional ML)</label>
+          <input type="number" step="0.01" min="0" id="add-offer-preco" placeholder="Auto">
+        </div>
+        <div class="field">
+          <label for="add-offer-frete">Observação loja</label>
+          <input type="text" id="add-offer-frete" placeholder="Ex.: Frete grátis">
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-secondary">➕ Adicionar / atualizar loja</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: BUSCA SHOPEE PARA COMPARATIVO -->
+  <dialog id="dialog-shopee-match" aria-labelledby="dlg-sh-match-title" closedby="any" class="dialog-wide">
+    <div class="dialog-header">
+      <h1 id="dlg-sh-match-title">Matches na Shopee</h1>
+      <button type="button" class="btn-icon" data-close-dialog="dialog-shopee-match" aria-label="Fechar">✕</button>
+    </div>
+    <p id="sh-match-meta" class="muted"></p>
+    <div id="sh-match-list" class="list-stack"></div>
+  </dialog>
+
+  <!-- MODAL: PRÉVIA DO PRODUTO (CARD PNG + WHATSAPP + TELEGRAM) -->
+  <dialog id="dialog-preview" aria-labelledby="dlg-preview-title" closedby="any" class="dialog-wide">
+    <div class="dialog-header">
+      <h1 id="dlg-preview-title">Prévia &amp; Publicação</h1>
+      <button type="button" class="btn-icon" data-close-dialog="dialog-preview" aria-label="Fechar">✕</button>
+    </div>
+    <div class="preview-layout">
+      <div class="preview-image-col">
+        <img id="preview-card-img" alt="Prévia do card Telegram" class="preview-card-img">
+      </div>
+      <div class="preview-text-col">
+        <label for="preview-wa-text">Texto pronto para WhatsApp (começa com #publi)</label>
+        <textarea id="preview-wa-text" rows="12" readonly></textarea>
+        <div class="copy-row">
+          <button type="button" class="btn btn-green" id="btn-copy-preview-wa">📋 Copiar p/ WhatsApp</button>
+          <span class="copy-tip" role="status"></span>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-primary" id="btn-pub-preview-tg">🚀 Publicar no Telegram</button>
+          <button type="button" class="btn btn-secondary" id="btn-push-preview-site">🌐 Subir site</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- MODAL: TEXTOS DE CUPOM / CAMPANHA / TOP -->
+  <dialog id="dialog-text-share" aria-labelledby="dlg-share-title" closedby="any">
+    <div class="dialog-header">
+      <h1 id="dlg-share-title">Texto pronto</h1>
+      <button type="button" class="btn-icon" data-close-dialog="dialog-text-share" aria-label="Fechar">✕</button>
+    </div>
+    <div id="share-card-wrap" hidden>
+      <img id="share-card-img" class="preview-card-img" alt="Card PNG do cupom">
+      <div class="form-actions" style="margin-top: 0.45rem;">
+        <a id="share-card-download" class="btn btn-secondary btn-sm" download>⬇️ Baixar card PNG</a>
+      </div>
+    </div>
+    <label for="share-wa-text">Formato WhatsApp (começa com #publi)</label>
+    <textarea id="share-wa-text" rows="12" readonly></textarea>
+    <div class="copy-row">
+      <button type="button" class="btn btn-green" id="btn-copy-share-wa">📋 Copiar p/ WhatsApp</button>
+      <span class="copy-tip" role="status"></span>
+    </div>
+    <div class="form-actions">
+      <button type="button" class="btn btn-ghost" data-close-dialog="dialog-text-share">Fechar</button>
+      <button type="button" class="btn btn-primary" id="btn-pub-share-tg">🚀 Publicar no Telegram</button>
+    </div>
+  </dialog>
+
+  <!-- MODAL: CONFIRMAÇÃO DESTRUTIVA -->
+  <dialog id="dialog-confirm" aria-labelledby="dlg-confirm-title">
+    <h1 id="dlg-confirm-title">Confirmar ação</h1>
+    <p id="dlg-confirm-msg" class="muted"></p>
+    <form method="dialog" class="form-actions">
+      <button type="submit" value="cancel" class="btn btn-secondary" autofocus>Cancelar</button>
+      <button type="submit" value="confirm" class="btn btn-danger" id="btn-confirm-ok">Confirmar</button>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

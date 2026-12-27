@@ -26,9 +26,10 @@ Operação enxuta e de custo **R$ 0** para garimpar ofertas reais e cupons, comp
   - `ai_matcher.py` — auditoria multimodal via Google Gemini API (`google-genai`) com texto + foto e JSON estruturado para confirmar correspondência exata de produto na Shopee (opcional via `GEMINI_API_KEY`)
   - `card_gen.py`, `content_gen.py` — gera `card_telegram.png` em alta resolução (`2400×1350`, upgrade de fotos ML `-P.webp` → `-F.webp`, preço riscado quando há cupom aplicado), `card_feed.png` (4:5), `card_story.png` (9:16), mensagens com `#publi` no início, roteiro de vídeo e textos prontos para WhatsApp (produto, cupom, resumo de cupons, campanha e Top)
   - `telegram_publisher.py`, `telegram_bot.py` — publicador no canal com botões inline e assistente privado (`@zebuscadorcasabot`) travado por `TELEGRAM_ADMIN_USER_ID`, com edição de produtos (`/editar`), triagem/publicação individual de cupons e vínculo produto ↔ cupom em 1 clique (filtrado por loja e link afiliado), avisos de variação Shopee, campanhas de loja (`/loja`, `/lojas`, `/editar_loja`, `/apagar_lojas`, Reply), `/top [N]`, botão **📲 Texto p/ WhatsApp** nas prévias/confirmações (`/whatsapp`), `/shopee_extra`, `/shopee_lojas`, `/shopee_campanhas`, `/buscar_shopee`, `/subir_site`, `/ciclo` com `git_push=True`, logs no terminal/chat e `/ajuda` com exemplos
-  - `build_site.py`, `pipeline.py`, `cli.py` — exportação segura do site (sanitizando links genéricos e cupons expirados), ciclo diário completo (`run-cycle`), `publish_site_to_github` (commit/push de `site/`) e CLI unificada
+  - `build_site.py`, `pipeline.py`, `web_admin.py`, `cli.py` — exportação segura do site (sanitizando links genéricos e cupons expirados), ciclo diário completo (`run-cycle`), `publish_site_to_github` (commit/push de `site/`), backend web local (`FastAPI` em `127.0.0.1:8765` com CORS pronto para extensão Chrome) e CLI unificada
+- `admin/` — Painel Web Local (sem Node/build) com abas **Rotina do Dia** (calendário diário com checklist persistido, alertas e sugestões do catálogo), **Produtos**, **Cupons**, **Lojas / Campanhas** e **Garimpo Shopee**, prévia do card PNG, cópia direta para WhatsApp, publicação no Telegram e ações globais (`Atualizar preços`, `Subir site`, `Ciclo completo`, `Top`)
 - `site/` — comparador estático com fotos dos produtos (upgrade HD + fallback), expiração automática client-side de cupons, ordenação por maior economia (incluindo cupom em 1 loja) e 3 seções dinâmicas (**Comparativos do dia**, **Lojas e campanhas em oferta** e **Cupons ativos do dia**) publicado automaticamente via `.github/workflows/pages.yml` (jobs separados `build` + `deploy` em Node.js 24)
-- `scripts/` — utilitários Windows (`iniciar_bot.bat` recomendado para atalho, `iniciar_bot.ps1` e `instalar_agendamento.ps1`)
+- `scripts/` — utilitários Windows (`iniciar_painel.bat` para o painel web local, `iniciar_bot.bat` para o bot Telegram, `iniciar_bot.ps1` e `instalar_agendamento.ps1`)
 - `data/` — `seed_produtos.json` e arquivos locais ignorados no Git (`ofertas.db`, `pesquisas/`)
 - `output/` — cards PNG e textos gerados por produto (ignorado no Git)
 - `brand/` — guia de marca, identidade visual, histórico de decisões e ficha/referências oficiais do personagem (`brand/personagem/`)
@@ -53,6 +54,15 @@ Copy-Item .env.example .env
 ---
 
 ## Fluxo Diário de Operação
+
+### 0. Pelo Painel Web Local (recomendado no PC)
+Dê dois cliques em **`scripts\iniciar_painel.bat`** ou rode no terminal:
+
+```powershell
+.venv\Scripts\python.exe -m src.cli painel
+```
+
+Abre automaticamente em **`http://127.0.0.1:8765`** compartilhando o mesmo `data/ofertas.db` do bot Telegram, com abas para **Produtos**, **Cupons**, **Lojas / Campanhas** e **Garimpo Shopee**, prévia do card PNG, cópia em 1 clique para WhatsApp, publicação no Telegram e botões de **Atualizar preços / Subir site / Ciclo completo / Top**.
 
 ### 1. Pelo Assistente Privado no Telegram (`@zebuscadorcasabot`)
 Ligue o bot pelo atalho `scripts\iniciar_bot.bat` ou direto no terminal da pasta do projeto (recomendado no Windows sem alterar `ExecutionPolicy`):

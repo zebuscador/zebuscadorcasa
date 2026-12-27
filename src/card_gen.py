@@ -879,3 +879,213 @@ def generate_cards_for_product(
         comp, prod_dir / "card_story.png", width=1080, height=1920, is_story=True, prod_img=prod_img
     )
     return {"telegram_card": telegram_path, "feed": feed_path, "story": story_path}
+
+
+def _fit_font_size(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    candidates: tuple[str, ...],
+    start_size: int,
+    min_size: int,
+    max_width: int,
+) -> ImageFont.ImageFont:
+    size = start_size
+    while size > min_size:
+        font = _load_font(candidates, size)
+        if _text_width(draw, text, font) <= max_width:
+            return font
+        size -= 4
+    return _load_font(candidates, min_size)
+
+
+def generate_coupon_card(
+    cupom: dict[str, Any], output_dir: Path = OUTPUT_DIR
+) -> Path:
+    """Gera card PNG de cupom em alta resolução (2400x1350) na identidade Zé Buscador Casa."""
+    s = 2
+    width, height = 1200 * s, 675 * s
+    margin = 36 * s
+    img = Image.new("RGB", (width, height), PALETTE["creme"])
+    draw = ImageDraw.Draw(img)
+
+    f_brand = _load_font(BOLD_FONT_CANDIDATES, 22 * s)
+    f_handle = _load_font(REGULAR_FONT_CANDIDATES, 19 * s)
+    f_pill = _load_font(BOLD_FONT_CANDIDATES, 18 * s)
+    f_pill_sm = _load_font(BOLD_FONT_CANDIDATES, 16 * s)
+    f_label = _load_font(BOLD_FONT_CANDIDATES, 18 * s)
+    f_rules = _load_font(REGULAR_FONT_CANDIDATES, 22 * s)
+    f_banner = _load_font(BOLD_FONT_CANDIDATES, 22 * s)
+
+    # Barra superior terracota
+    draw.rectangle([0, 0, width, 10 * s], fill=PALETTE["terracota"])
+
+    # Cabeçalho padrão da marca
+    header_y = 24 * s
+    has_icon = _paste_rounded_icon(
+        img, BRAND_ICON_PATH, margin, header_y - 4 * s, size=36 * s, radius=8 * s
+    )
+    brand_x = margin + (36 + 12) * s if has_icon else margin
+    draw.text((brand_x, header_y + 1 * s), BRAND_NAME.upper(), font=f_brand, fill=PALETTE["terracota"])
+    bw = _text_width(draw, BRAND_NAME.upper(), f_brand)
+
+    _draw_pill(
+        draw,
+        brand_x + bw + 14 * s,
+        header_y - 1 * s,
+        "CUPOM ATIVO",
+        f_pill_sm,
+        PALETTE["ambar"],
+        "#FFFFFF",
+        pad_x=14 * s,
+        pad_y=7 * s,
+    )
+
+    hw = _text_width(draw, BRAND_HANDLE, f_handle)
+    draw.text((width - margin - hw, header_y + 4 * s), BRAND_HANDLE, font=f_handle, fill=PALETTE["cinza"])
+
+    # Card central branco
+    card_top = 84 * s
+    card_bottom = 564 * s
+    card_w = width - margin * 2
+    draw.rounded_rectangle(
+        [margin, card_top, margin + card_w, card_bottom],
+        radius=24 * s,
+        fill=PALETTE["superficie"],
+        outline=PALETTE["borda"],
+        width=2 * s,
+    )
+
+    # Pills centralizadas (Loja + rótulo opcional)
+    mkt_txt = str(cupom.get("marketplace") or "Loja").strip()
+    titulo_txt = str(cupom.get("titulo") or "").strip()
+    pill_pad_x = 18 * s
+    pill_pad_y = 9 * s
+    mkt_w = _text_width(draw, mkt_txt, f_pill) + pill_pad_x * 2
+    tit_w = (_text_width(draw, titulo_txt, f_pill) + pill_pad_x * 2) if titulo_txt else 0
+    pill_gap = 14 * s
+    total_pills_w = mkt_w + (pill_gap + tit_w if titulo_txt else 0)
+    px = (width - total_pills_w) // 2
+    py = card_top + 42 * s
+    _draw_pill(
+        draw,
+        px,
+        py,
+        mkt_txt,
+        f_pill,
+        "#F6E7DF",
+        PALETTE["terracota_escura"],
+        pad_x=pill_pad_x,
+        pad_y=pill_pad_y,
+    )
+    if titulo_txt:
+        _draw_pill(
+            draw,
+            px + mkt_w + pill_gap,
+            py,
+            titulo_txt,
+            f_pill,
+            PALETTE["verde_claro"],
+            PALETTE["verde"],
+            pad_x=pill_pad_x,
+            pad_y=pill_pad_y,
+        )
+
+    # Desconto gigante centralizado
+    desc_txt = str(cupom.get("desconto_texto") or "").strip().upper() or "CUPOM DE DESCONTO"
+    f_desc = _fit_font_size(draw, desc_txt, BOLD_FONT_CANDIDATES, 88 * s, 44 * s, card_w - 100 * s)
+    desc_bbox = draw.textbbox((0, 0), desc_txt, font=f_desc)
+    desc_w = desc_bbox[2] - desc_bbox[0]
+    desc_h = desc_bbox[3] - desc_bbox[1]
+    desc_y = card_top + 116 * s
+    draw.text(
+        ((width - desc_w) // 2, desc_y - desc_bbox[1]),
+        desc_txt,
+        font=f_desc,
+        fill=PALETTE["verde"],
+    )
+
+    # Caixa central do código do cupom
+    codigo_txt = str(cupom.get("codigo") or "").strip().upper()
+    code_box_w = min(card_w - 140 * s, max(480 * s, 660 * s))
+    f_code = _fit_font_size(draw, codigo_txt, BOLD_FONT_CANDIDATES, 56 * s, 30 * s, code_box_w - 80 * s)
+    code_bbox = draw.textbbox((0, 0), codigo_txt, font=f_code)
+    code_w = code_bbox[2] - code_bbox[0]
+    code_h = code_bbox[3] - code_bbox[1]
+    code_box_w = max(code_box_w, code_w + 110 * s)
+    code_box_w = min(card_w - 80 * s, code_box_w)
+    code_box_h = 136 * s
+    cb_x = (width - code_box_w) // 2
+    cb_y = max(desc_y + desc_h + 36 * s, card_top + 242 * s)
+
+    draw.rounded_rectangle(
+        [cb_x, cb_y, cb_x + code_box_w, cb_y + code_box_h],
+        radius=18 * s,
+        fill=PALETTE["ambar_claro"],
+        outline=PALETTE["ambar"],
+        width=3 * s,
+    )
+    lbl_code = "CÓDIGO DO CUPOM"
+    lbl_bbox = draw.textbbox((0, 0), lbl_code, font=f_label)
+    lbl_w = lbl_bbox[2] - lbl_bbox[0]
+    draw.text(
+        ((width - lbl_w) // 2, cb_y + 20 * s - lbl_bbox[1]),
+        lbl_code,
+        font=f_label,
+        fill=PALETTE["cinza"],
+    )
+    draw.text(
+        ((width - code_w) // 2, cb_y + 54 * s + (60 * s - code_h) // 2 - code_bbox[1]),
+        codigo_txt,
+        font=f_code,
+        fill=PALETTE["carvao"],
+    )
+
+    # Regras centralizadas abaixo da caixa
+    regras: list[str] = []
+    if cupom.get("compra_minima"):
+        regras.append(f"Mín.: {cupom['compra_minima']}")
+    if cupom.get("desconto_maximo"):
+        regras.append(f"Máx.: {cupom['desconto_maximo']}")
+    val_raw = str(cupom.get("validade") or "").strip()
+    if val_raw:
+        if re.match(r"^(?:somente|apenas|s[oó]|hoje)\b", val_raw, re.IGNORECASE):
+            regras.append(f"Válido {val_raw}")
+        else:
+            regras.append(f"Válido até {val_raw}")
+    rules_txt = " • ".join(regras) if regras else "Aplicável na lista de produtos elegíveis"
+    rules_txt = _truncate_text(draw, rules_txt, f_rules, card_w - 80 * s)
+    rules_bbox = draw.textbbox((0, 0), rules_txt, font=f_rules)
+    rules_w = rules_bbox[2] - rules_bbox[0]
+    rules_y = min(card_bottom - 52 * s, cb_y + code_box_h + 30 * s)
+    draw.text(
+        ((width - rules_w) // 2, rules_y - rules_bbox[1]),
+        rules_txt,
+        font=f_rules,
+        fill=PALETTE["cinza"],
+    )
+
+    # Banner inferior verde
+    banner_y = 582 * s
+    banner_h = 60 * s
+    draw.rounded_rectangle(
+        [margin, banner_y, width - margin, banner_y + banner_h],
+        radius=18 * s,
+        fill=PALETTE["verde"],
+    )
+    ban_txt = "Copie o código e cole na área de cupons do carrinho antes de finalizar"
+    ban_bbox = draw.textbbox((0, 0), ban_txt, font=f_banner)
+    ban_w = ban_bbox[2] - ban_bbox[0]
+    ban_h = ban_bbox[3] - ban_bbox[1]
+    draw.text(
+        ((width - ban_w) // 2, banner_y + (banner_h - ban_h) // 2 - ban_bbox[1]),
+        ban_txt,
+        font=f_banner,
+        fill="#FFFFFF",
+    )
+
+    safe_code = re.sub(r"[^A-Za-z0-9_-]+", "", codigo_txt) or "CUPOM"
+    cid = cupom.get("id") or "avulso"
+    out_path = output_dir / "cupons" / f"cupom_{cid}_{safe_code}.png"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_path, format="PNG", optimize=True)
+    return out_path

@@ -434,7 +434,10 @@ def listar_comparativos(
                 """
                 SELECT
                     MIN(preco) AS menor_historico,
+                    MAX(preco) AS maior_historico,
                     AVG(preco) AS media_historica,
+                    MIN(substr(coletado_em, 1, 10)) AS primeiro_registro_em,
+                    MAX(substr(coletado_em, 1, 10)) AS ultimo_registro_em,
                     COUNT(*) AS total_registros,
                     COUNT(DISTINCT substr(coletado_em, 1, 10)) AS dias_historico
                 FROM historico_precos
@@ -456,12 +459,16 @@ def listar_comparativos(
                 economia_reais = round(maior_preco - float(melhor_oferta["preco_final"]), 2)
                 economia_pct = round((economia_reais / maior_preco) * 100, 1)
 
-            tem_historico_real = bool(
-                hist_row and int(hist_row["dias_historico"] or 0) >= 2
-            )
+            dias_historico = int(hist_row["dias_historico"] or 0) if hist_row else 0
+            tem_historico_real = bool(hist_row and dias_historico >= 2)
             menor_hist = (
                 round(float(hist_row["menor_historico"]), 2)
                 if tem_historico_real and hist_row["menor_historico"] is not None
+                else None
+            )
+            maior_hist = (
+                round(float(hist_row["maior_historico"]), 2)
+                if tem_historico_real and hist_row["maior_historico"] is not None
                 else None
             )
             media_hist = (
@@ -469,10 +476,26 @@ def listar_comparativos(
                 if tem_historico_real and hist_row["media_historica"] is not None
                 else None
             )
+            primeiro_registro_em = (
+                str(hist_row["primeiro_registro_em"])
+                if tem_historico_real and hist_row["primeiro_registro_em"]
+                else None
+            )
+            if tem_historico_real and primeiro_registro_em:
+                try:
+                    dias_span = (date.today() - date.fromisoformat(primeiro_registro_em)).days
+                    dias_monitorados = max(dias_historico, dias_span)
+                except ValueError:
+                    dias_monitorados = dias_historico
+            else:
+                dias_monitorados = 0
+
             eh_menor_hist = bool(
                 tem_historico_real
                 and melhor_oferta
                 and menor_hist is not None
+                and maior_hist is not None
+                and maior_hist > menor_hist + 0.01
                 and melhor_oferta["preco"] <= menor_hist + 0.01
             )
 
@@ -494,7 +517,10 @@ def listar_comparativos(
                     "economia_reais": economia_reais,
                     "economia_pct": economia_pct,
                     "menor_historico": menor_hist,
+                    "maior_historico": maior_hist,
                     "media_historica": media_hist,
+                    "dias_monitorados": dias_monitorados,
+                    "primeiro_registro_em": primeiro_registro_em,
                     "total_registros_historico": (
                         int(hist_row["total_registros"]) if hist_row else 0
                     ),
@@ -652,6 +678,28 @@ def registrar_publicacao(
             (produto_id, canal, status, mensagem_id, _now_iso()),
         )
         return int(cur.lastrowid)
+
+
+def listar_publicacoes_do_dia(
+    data_iso: str | None = None,
+    db_path: Path = DB_PATH,
+) -> list[dict[str, Any]]:
+    """Lista publicações enviadas na data ISO informada (YYYY-MM-DD)."""
+    init_db(db_path)
+    alvo = (data_iso or date.today().isoformat()).strip()[:10]
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT p.id, p.produto_id, pr.nome AS produto_nome, p.canal, p.status,
+                   p.mensagem_id, p.publicado_em
+            FROM publicacoes p
+            LEFT JOIN produtos pr ON pr.id = p.produto_id
+            WHERE substr(p.publicado_em, 1, 10) = ? AND p.status = 'enviado'
+            ORDER BY p.publicado_em DESC, p.id DESC
+            """,
+            (alvo,),
+        ).fetchall()
+        return [dict(r) for r in rows]
 
 
 def upsert_cupom(

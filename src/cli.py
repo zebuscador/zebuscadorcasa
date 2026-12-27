@@ -497,6 +497,17 @@ def cmd_bot(args: argparse.Namespace) -> int:
     return run_bot(once=bool(args.once), db_path=DB_PATH)
 
 
+def cmd_painel(args: argparse.Namespace) -> int:
+    from src.web_admin import run_web_admin
+
+    return run_web_admin(
+        host=args.host,
+        port=args.port,
+        open_browser=not args.no_browser,
+        db_path=DB_PATH,
+    )
+
+
 def cmd_check_shopee(_: argparse.Namespace) -> int:
     try:
         res = check_shopee_api()
@@ -781,6 +792,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_bot.add_argument("--once", action="store_true", help="Executa um único ciclo de polling e encerra")
     p_bot.set_defaults(func=cmd_bot)
+
+    p_painel = sub.add_parser(
+        "painel",
+        help="Inicia o Painel Web Local em http://127.0.0.1:8765",
+    )
+    p_painel.add_argument("--host", default="127.0.0.1", help="Endereço local (padrão: 127.0.0.1)")
+    p_painel.add_argument("--port", type=int, default=8765, help="Porta local (padrão: 8765)")
+    p_painel.add_argument("--no-browser", action="store_true", help="Não abrir o navegador automaticamente")
+    p_painel.set_defaults(func=cmd_painel)
 
     p_chk_sh = sub.add_parser(
         "check-shopee",
