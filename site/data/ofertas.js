@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-27T14:32:22+00:00",
+  "gerado_em": "2026-12-27T14:33:13+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
