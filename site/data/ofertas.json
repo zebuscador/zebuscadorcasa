@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-27T18:25:56+00:00",
+  "gerado_em": "2026-12-27T18:28:21+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -7,6 +7,72 @@
     "telegram": "https://t.me/zebuscadorcasa"
   },
   "produtos": [
+    {
+      "id": "aspirador-po-e-agua-wap-gtw-inox-20-com",
+      "nome": "Aspirador Pó e Água WAP GTW Inox 20 com Soprador 1600W 160Mbar 20 Litros",
+      "categoria": "Casa | Limpeza | Eletro",
+      "marca": "",
+      "destaque": "",
+      "imagem_url": "https://http2.mlstatic.com/D_NQ_NP_933540-MLA100047354563_122025-P.webp",
+      "notas": null,
+      "is_exemplo": false,
+      "criado_em": "2026-12-17T19:20:53+00:00",
+      "atualizado_em": "2026-12-27T18:27:56+00:00",
+      "ofertas": [
+        {
+          "id": 129,
+          "produto_id": "aspirador-po-e-agua-wap-gtw-inox-20-com",
+          "marketplace": "Mercado Livre",
+          "preco": 449.0,
+          "preco_anterior": null,
+          "cupom": null,
+          "link_afiliado": "https://meli.la/1TF4Pgh",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-27T14:21:24+00:00",
+          "ativa": 1,
+          "preco_final": 449.0,
+          "cupom_info": null
+        },
+        {
+          "id": 130,
+          "produto_id": "aspirador-po-e-agua-wap-gtw-inox-20-com",
+          "marketplace": "Shopee",
+          "preco": 499.0,
+          "preco_anterior": 509.0,
+          "cupom": null,
+          "link_afiliado": "https://s.shopee.com.br/3g66LZxYI8",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-27T14:21:27+00:00",
+          "ativa": 1,
+          "preco_final": 499.0,
+          "cupom_info": null
+        }
+      ],
+      "melhor_oferta": {
+        "id": 129,
+        "produto_id": "aspirador-po-e-agua-wap-gtw-inox-20-com",
+        "marketplace": "Mercado Livre",
+        "preco": 449.0,
+        "preco_anterior": null,
+        "cupom": null,
+        "link_afiliado": "https://meli.la/1TF4Pgh",
+        "vendedor": null,
+        "frete_info": null,
+        "coletado_em": "2026-12-27T14:21:24+00:00",
+        "ativa": 1,
+        "preco_final": 449.0,
+        "cupom_info": null
+      },
+      "maior_preco": 499.0,
+      "economia_reais": 50.0,
+      "economia_pct": 10.0,
+      "menor_historico": 420.0,
+      "media_historica": 470.83,
+      "total_registros_historico": 6,
+      "eh_menor_historico": false
+    },
     {
       "id": "kit-10-spots-duplos-embutir-retangular-com",
       "nome": "Kit 10 Spots Duplos Embutir Retangular com Lâmpadas LED PAR20 Branco Quente",
@@ -495,72 +561,6 @@
       "menor_historico": null,
       "media_historica": null,
       "total_registros_historico": 2,
-      "eh_menor_historico": false
-    },
-    {
-      "id": "aspirador-po-e-agua-wap-gtw-inox-20-com",
-      "nome": "Aspirador Pó e Água WAP GTW Inox 20 com Soprador 1600W 160Mbar 20 Litros",
-      "categoria": "Casa | limpeza | Eletro",
-      "marca": "",
-      "destaque": "",
-      "imagem_url": "https://http2.mlstatic.com/D_NQ_NP_933540-MLA100047354563_122025-P.webp",
-      "notas": null,
-      "is_exemplo": false,
-      "criado_em": "2026-12-17T19:20:53+00:00",
-      "atualizado_em": "2026-12-27T18:21:17+00:00",
-      "ofertas": [
-        {
-          "id": 129,
-          "produto_id": "aspirador-po-e-agua-wap-gtw-inox-20-com",
-          "marketplace": "Mercado Livre",
-          "preco": 449.0,
-          "preco_anterior": null,
-          "cupom": null,
-          "link_afiliado": "https://meli.la/1TF4Pgh",
-          "vendedor": null,
-          "frete_info": null,
-          "coletado_em": "2026-12-27T14:21:24+00:00",
-          "ativa": 1,
-          "preco_final": 449.0,
-          "cupom_info": null
-        },
-        {
-          "id": 130,
-          "produto_id": "aspirador-po-e-agua-wap-gtw-inox-20-com",
-          "marketplace": "Shopee",
-          "preco": 499.0,
-          "preco_anterior": 509.0,
-          "cupom": null,
-          "link_afiliado": "https://s.shopee.com.br/3g66LZxYI8",
-          "vendedor": null,
-          "frete_info": null,
-          "coletado_em": "2026-12-27T14:21:27+00:00",
-          "ativa": 1,
-          "preco_final": 499.0,
-          "cupom_info": null
-        }
-      ],
-      "melhor_oferta": {
-        "id": 129,
-        "produto_id": "aspirador-po-e-agua-wap-gtw-inox-20-com",
-        "marketplace": "Mercado Livre",
-        "preco": 449.0,
-        "preco_anterior": null,
-        "cupom": null,
-        "link_afiliado": "https://meli.la/1TF4Pgh",
-        "vendedor": null,
-        "frete_info": null,
-        "coletado_em": "2026-12-27T14:21:24+00:00",
-        "ativa": 1,
-        "preco_final": 449.0,
-        "cupom_info": null
-      },
-      "maior_preco": 499.0,
-      "economia_reais": 50.0,
-      "economia_pct": 10.0,
-      "menor_historico": 420.0,
-      "media_historica": 470.83,
-      "total_registros_historico": 6,
       "eh_menor_historico": false
     },
     {
