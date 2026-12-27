@@ -233,6 +233,18 @@ main {
   color: #ffffff;
 }
 
+.chip-btn.chip-coupon {
+  background-color: var(--ambar-claro);
+  border-color: #eab308;
+  color: var(--ambar);
+}
+
+.chip-btn.chip-coupon[aria-pressed="true"] {
+  background-color: var(--ambar);
+  border-color: var(--ambar);
+  color: #ffffff;
+}
+
 .results-status {
   margin: 0.9rem 0 0;
   font-size: 0.92rem;
@@ -282,6 +294,12 @@ main {
   align-content: start;
 }
 
+.card.has-exclusive-coupon {
+  border-color: #e2b87c;
+  border-top: 5px solid var(--ambar);
+  box-shadow: 0 8px 22px rgba(180, 83, 9, 0.08);
+}
+
 .card > header {
   display: grid;
   gap: 0.55rem;
@@ -310,6 +328,16 @@ main {
 .badge-best {
   background-color: var(--verde-claro);
   color: var(--verde);
+}
+
+.badge-exclusive-coupon {
+  background-color: var(--ambar);
+  color: #ffffff;
+}
+
+.badge-lowest-history {
+  background-color: var(--verde);
+  color: #ffffff;
 }
 
 .badge-example {
@@ -382,6 +410,24 @@ main {
 .economy-box strong {
   display: block;
   font-size: 1rem;
+}
+
+.history-callout {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 12px;
+  background-color: #edf7f2;
+  border: 1px solid #b7dfcc;
+  border-inline-start: 4px solid var(--verde);
+  font-size: 0.84rem;
+  line-height: 1.38;
+  color: #145238;
+}
+
+.history-callout strong {
+  font-size: 0.88rem;
+  color: #0f442e;
 }
 
 .offer-list {
@@ -468,11 +514,11 @@ main {
 
 .offer-coupon-box {
   display: grid;
-  gap: 0.4rem;
-  padding: 0.6rem 0.7rem;
-  border-radius: 10px;
-  background-color: var(--superficie);
-  border: 1px dashed var(--terracota);
+  gap: 0.45rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 12px;
+  background-color: var(--ambar-claro);
+  border: 1.5px dashed var(--ambar);
 }
 
 .offer-coupon-top {
@@ -485,13 +531,15 @@ main {
 .offer-coupon-label {
   font-size: 0.78rem;
   font-weight: 600;
-  color: var(--cinza);
+  color: var(--carvao);
 }
 
 .offer-coupon-code-row {
-  padding-block: 0.35rem;
-  padding-inline: 0.55rem;
+  padding-block: 0.4rem;
+  padding-inline: 0.6rem;
   border-radius: 9px;
+  background-color: var(--superficie);
+  border-color: #d99b4e;
 }
 
 .offer-coupon-rules,

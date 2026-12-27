@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-27T19:50:17+00:00",
+  "gerado_em": "2026-12-27T20:17:42+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -69,7 +69,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 11.94,
       "economia_pct": 5.6,
       "menor_historico": null,
+      "maior_historico": null,
       "media_historica": null,
+      "dias_monitorados": 0,
+      "primeiro_registro_em": null,
       "total_registros_historico": 2,
       "eh_menor_historico": false
     },
@@ -135,7 +138,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 40.0,
       "economia_pct": 25.0,
       "menor_historico": null,
+      "maior_historico": null,
       "media_historica": null,
+      "dias_monitorados": 0,
+      "primeiro_registro_em": null,
       "total_registros_historico": 2,
       "eh_menor_historico": false
     },
@@ -186,7 +192,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 0.0,
       "economia_pct": 0.0,
       "menor_historico": null,
+      "maior_historico": null,
       "media_historica": null,
+      "dias_monitorados": 0,
+      "primeiro_registro_em": null,
       "total_registros_historico": 1,
       "eh_menor_historico": false
     },
@@ -237,9 +246,12 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 0.0,
       "economia_pct": 0.0,
       "menor_historico": 694.25,
+      "maior_historico": 694.25,
       "media_historica": 694.25,
+      "dias_monitorados": 9,
+      "primeiro_registro_em": "2026-12-18",
       "total_registros_historico": 3,
-      "eh_menor_historico": true
+      "eh_menor_historico": false
     },
     {
       "id": "mesa-de-jantar-redonda-90cm-em-madeira-ripada",
@@ -331,7 +343,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 34.25,
       "economia_pct": 5.6,
       "menor_historico": 612.7,
+      "maior_historico": 771.26,
       "media_historica": 691.98,
+      "dias_monitorados": 9,
+      "primeiro_registro_em": "2026-12-18",
       "total_registros_historico": 6,
       "eh_menor_historico": false
     },
@@ -397,7 +412,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 50.0,
       "economia_pct": 10.0,
       "menor_historico": 420.0,
+      "maior_historico": 509.0,
       "media_historica": 470.83,
+      "dias_monitorados": 10,
+      "primeiro_registro_em": "2026-12-17",
       "total_registros_historico": 6,
       "eh_menor_historico": false
     },
@@ -491,7 +509,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 170.36,
       "economia_pct": 30.1,
       "menor_historico": 287.02,
+      "maior_historico": 565.42,
       "media_historica": 486.55,
+      "dias_monitorados": 9,
+      "primeiro_registro_em": "2026-12-18",
       "total_registros_historico": 5,
       "eh_menor_historico": false
     },
@@ -557,7 +578,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 48.5,
       "economia_pct": 13.6,
       "menor_historico": 309.0,
+      "maior_historico": 382.9,
       "media_historica": 337.48,
+      "dias_monitorados": 10,
+      "primeiro_registro_em": "2026-12-17",
       "total_registros_historico": 6,
       "eh_menor_historico": true
     },
@@ -623,7 +647,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 24.91,
       "economia_pct": 4.9,
       "menor_historico": 484.99,
+      "maior_historico": 527.9,
       "media_historica": 500.44,
+      "dias_monitorados": 10,
+      "primeiro_registro_em": "2026-12-17",
       "total_registros_historico": 6,
       "eh_menor_historico": true
     },
@@ -689,7 +716,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 20.0,
       "economia_pct": 3.4,
       "menor_historico": 569.0,
+      "maior_historico": 589.0,
       "media_historica": 580.82,
+      "dias_monitorados": 10,
+      "primeiro_registro_em": "2026-12-17",
       "total_registros_historico": 6,
       "eh_menor_historico": true
     },
@@ -755,7 +785,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 10.0,
       "economia_pct": 6.3,
       "menor_historico": 149.0,
+      "maior_historico": 159.0,
       "media_historica": 154.0,
+      "dias_monitorados": 10,
+      "primeiro_registro_em": "2026-12-17",
       "total_registros_historico": 6,
       "eh_menor_historico": true
     },
@@ -821,7 +854,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 19.14,
       "economia_pct": 24.3,
       "menor_historico": null,
+      "maior_historico": null,
       "media_historica": null,
+      "dias_monitorados": 0,
+      "primeiro_registro_em": null,
       "total_registros_historico": 2,
       "eh_menor_historico": false
     },
@@ -887,7 +923,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 1.0,
       "economia_pct": 4.2,
       "menor_historico": null,
+      "maior_historico": null,
       "media_historica": null,
+      "dias_monitorados": 0,
+      "primeiro_registro_em": null,
       "total_registros_historico": 2,
       "eh_menor_historico": false
     },
@@ -953,7 +992,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 20.0,
       "economia_pct": 9.1,
       "menor_historico": 179.79,
+      "maior_historico": 219.0,
       "media_historica": 205.8,
+      "dias_monitorados": 10,
+      "primeiro_registro_em": "2026-12-17",
       "total_registros_historico": 6,
       "eh_menor_historico": false
     },
@@ -1032,7 +1074,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 0.0,
       "economia_pct": 0.0,
       "menor_historico": 51.34,
+      "maior_historico": 55.89,
       "media_historica": 52.86,
+      "dias_monitorados": 9,
+      "primeiro_registro_em": "2026-12-18",
       "total_registros_historico": 3,
       "eh_menor_historico": true
     },
@@ -1111,7 +1156,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 0.0,
       "economia_pct": 0.0,
       "menor_historico": null,
+      "maior_historico": null,
       "media_historica": null,
+      "dias_monitorados": 0,
+      "primeiro_registro_em": null,
       "total_registros_historico": 1,
       "eh_menor_historico": false
     },
@@ -1190,7 +1238,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 0.0,
       "economia_pct": 0.0,
       "menor_historico": null,
+      "maior_historico": null,
       "media_historica": null,
+      "dias_monitorados": 0,
+      "primeiro_registro_em": null,
       "total_registros_historico": 1,
       "eh_menor_historico": false
     },
@@ -1269,7 +1320,10 @@ window.__OFERTAS_DATA__ = {
       "economia_reais": 0.0,
       "economia_pct": 0.0,
       "menor_historico": null,
+      "maior_historico": null,
       "media_historica": null,
+      "dias_monitorados": 0,
+      "primeiro_registro_em": null,
       "total_registros_historico": 1,
       "eh_menor_historico": false
     }

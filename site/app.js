@@ -6,6 +6,7 @@
     campanhas: [],
     cupons: [],
     categoria: "Todas",
+    somenteCupom: false,
     busca: "",
     ordenacao: "economia",
   };
@@ -204,6 +205,33 @@
     return effectivePrice(of) < Number(of.preco) ? of.cupom_info : null;
   }
 
+  function getBestExclusiveCoupon(prod) {
+    if (!prod || !Array.isArray(prod.ofertas)) return null;
+    let best = null;
+    prod.ofertas.forEach(function (of) {
+      const ci = appliedCoupon(of);
+      if (!ci) return;
+      if (!best || Number(ci.desconto_reais || 0) > Number(best.desconto_reais || 0)) {
+        best = ci;
+      }
+    });
+    return best;
+  }
+
+  function formatShortBRDate(isoDate) {
+    const m = String(isoDate || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return "";
+    return m[3] + "/" + m[2];
+  }
+
+  function formatLowestHistoryBadge(prod) {
+    const dias = Number((prod && prod.dias_monitorados) || 0);
+    if (dias >= 7) {
+      return "📉 Menor preço em " + dias + " dias";
+    }
+    return "📉 Menor preço monitorado";
+  }
+
   function formatCouponRules(cupom) {
     const rules = [];
     if (cupom.compra_minima) rules.push("Compra mín.: " + cupom.compra_minima);
@@ -289,13 +317,33 @@
 
   function renderCategories() {
     const cats = ["Todas"];
+    let couponCount = 0;
     state.produtos.forEach(function (p) {
       if (p.categoria && cats.indexOf(p.categoria) === -1) {
         cats.push(p.categoria);
       }
+      if (getBestExclusiveCoupon(p)) {
+        couponCount += 1;
+      }
     });
 
     els.categories.replaceChildren();
+    if (couponCount > 0) {
+      const cpBtn = createEl(
+        "button",
+        "chip-btn chip-coupon",
+        "🎟️ Com Cupom Exclusivo (" + couponCount + ")"
+      );
+      cpBtn.type = "button";
+      cpBtn.setAttribute("aria-pressed", String(state.somenteCupom));
+      cpBtn.addEventListener("click", function () {
+        state.somenteCupom = !state.somenteCupom;
+        renderCategories();
+        renderGrid();
+      });
+      els.categories.appendChild(cpBtn);
+    }
+
     cats.forEach(function (cat) {
       const btn = createEl("button", "chip-btn", cat);
       btn.type = "button";
@@ -321,6 +369,7 @@
     const list = state.produtos.filter(function (p) {
       const matchCat = state.categoria === "Todas" || p.categoria === state.categoria;
       if (!matchCat) return false;
+      if (state.somenteCupom && !getBestExclusiveCoupon(p)) return false;
       if (!query) return true;
       const hay = [p.nome, p.marca || "", p.categoria || "", p.notas || ""]
         .join(" ")
@@ -329,6 +378,20 @@
     });
 
     list.sort(function (a, b) {
+      if (state.ordenacao === "cupom") {
+        const ca = getBestExclusiveCoupon(a);
+        const cb = getBestExclusiveCoupon(b);
+        const hasA = ca ? 1 : 0;
+        const hasB = cb ? 1 : 0;
+        if (hasB !== hasA) return hasB - hasA;
+        const diffEcon = displayedEconomyReais(b) - displayedEconomyReais(a);
+        if (diffEcon !== 0) return diffEcon;
+        if (ca && cb) {
+          const diffCp = Number(cb.desconto_reais || 0) - Number(ca.desconto_reais || 0);
+          if (diffCp !== 0) return diffCp;
+        }
+        return (b.economia_pct || 0) - (a.economia_pct || 0);
+      }
       if (state.ordenacao === "menor-preco") {
         const pa = a.melhor_oferta ? effectivePrice(a.melhor_oferta) : Number.MAX_SAFE_INTEGER;
         const pb = b.melhor_oferta ? effectivePrice(b.melhor_oferta) : Number.MAX_SAFE_INTEGER;
@@ -362,13 +425,27 @@
   }
 
   function renderCard(prod, cardIndex) {
-    const article = createEl("article", "card");
+    const exclusiveCoupon = getBestExclusiveCoupon(prod);
+    const article = createEl("article", "card" + (exclusiveCoupon ? " has-exclusive-coupon" : ""));
 
     const header = createEl("header");
     const badges = createEl("div", "card-badges");
     badges.appendChild(createEl("span", "badge badge-cat", prod.categoria));
+    if (exclusiveCoupon) {
+      badges.appendChild(
+        createEl(
+          "span",
+          "badge badge-exclusive-coupon",
+          exclusiveCoupon.desconto_texto
+            ? "🎟️ Cupom Exclusivo • " + exclusiveCoupon.desconto_texto
+            : "🎟️ Cupom Exclusivo"
+        )
+      );
+    }
     if (prod.eh_menor_historico) {
-      badges.appendChild(createEl("span", "badge badge-best", "Menor histórico"));
+      badges.appendChild(
+        createEl("span", "badge badge-lowest-history", formatLowestHistoryBadge(prod))
+      );
     } else if (prod.destaque) {
       badges.appendChild(createEl("span", "badge badge-best", prod.destaque));
     }
@@ -450,7 +527,7 @@
         createEl(
           "strong",
           null,
-          "Economize " + formatBRL(ciBest.desconto_reais) + " com cupom"
+          "🎟️ Economize " + formatBRL(ciBest.desconto_reais) + " com Cupom Exclusivo"
         )
       );
       econBox.appendChild(
@@ -466,6 +543,60 @@
         )
       );
       body.appendChild(econBox);
+    }
+
+    if (prod.eh_menor_historico && prod.melhor_oferta) {
+      const dias = Number(prod.dias_monitorados || 0);
+      const sinceStr = formatShortBRDate(prod.primeiro_registro_em);
+      const baseBest = Number(prod.melhor_oferta.preco);
+      const histCallout = createEl("div", "history-callout");
+      histCallout.appendChild(
+        createEl(
+          "strong",
+          null,
+          dias >= 7
+            ? "📉 Oportunidade: menor preço nos últimos " + dias + " dias"
+            : "📉 Oportunidade: menor preço monitorado"
+        )
+      );
+      const mediaHist = prod.media_historica !== null && prod.media_historica !== undefined
+        ? Number(prod.media_historica)
+        : null;
+      const maiorHist = prod.maior_historico !== null && prod.maior_historico !== undefined
+        ? Number(prod.maior_historico)
+        : null;
+      const diffMedia = mediaHist !== null ? mediaHist - baseBest : 0;
+      if (mediaHist !== null && diffMedia >= 0.5) {
+        const pctMedia = Math.round((diffMedia / mediaHist) * 100);
+        histCallout.appendChild(
+          createEl(
+            "span",
+            null,
+            "Está " +
+              formatBRL(diffMedia) +
+              " (" +
+              pctMedia +
+              "%) abaixo da média monitorada (" +
+              formatBRL(mediaHist) +
+              ")" +
+              (sinceStr ? " desde " + sinceStr : "") +
+              "."
+          )
+        );
+      } else if (maiorHist !== null && maiorHist > baseBest) {
+        histCallout.appendChild(
+          createEl(
+            "span",
+            null,
+            "No menor valor registrado" +
+              (sinceStr ? " desde " + sinceStr : "") +
+              " (chegou a " +
+              formatBRL(maiorHist) +
+              ")."
+          )
+        );
+      }
+      body.appendChild(histCallout);
     }
 
     const offerList = createEl("ul", "offer-list");
@@ -524,8 +655,8 @@
         cpTop.appendChild(
           createEl(
             "span",
-            "badge badge-discount",
-            ci.desconto_texto ? "Cupom • " + ci.desconto_texto : "Cupom elegível"
+            "badge badge-coupon-active",
+            ci.desconto_texto ? "🎟️ Cupom Exclusivo • " + ci.desconto_texto : "🎟️ Cupom Exclusivo"
           )
         );
         if (ci.titulo) {
@@ -564,8 +695,11 @@
     article.appendChild(body);
 
     const footer = createEl("footer");
+    const diasHist = Number(prod.dias_monitorados || 0);
     const histLabel = prod.media_historica
-      ? "Média histórica: " + formatBRL(prod.media_historica)
+      ? diasHist >= 7
+        ? "Média em " + diasHist + " dias: " + formatBRL(prod.media_historica)
+        : "Média monitorada: " + formatBRL(prod.media_historica)
       : "Monitoramento contínuo";
     footer.appendChild(createEl("span", "hist-text", histLabel));
 
@@ -712,8 +846,8 @@
     if (els.couponsStatus) {
       els.couponsStatus.textContent =
         cupons.length === 1
-          ? "1 cupom ativo verificado"
-          : cupons.length + " cupons ativos verificados";
+          ? "1 cupom exclusivo verificado"
+          : cupons.length + " cupons exclusivos verificados";
     }
 
     cupons.forEach(function (cupom, idx) {
@@ -722,7 +856,7 @@
       const head = createEl("header", "coupon-ticket-head");
       const top = createEl("div", "coupon-top");
       top.appendChild(createEl("span", "badge badge-cat", cupom.marketplace || "Loja"));
-      top.appendChild(createEl("span", "badge badge-coupon-active", "CUPOM ATIVO"));
+      top.appendChild(createEl("span", "badge badge-coupon-active", "CUPOM EXCLUSIVO"));
       head.appendChild(top);
 
       head.appendChild(
