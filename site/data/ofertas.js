@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-28T14:06:57+00:00",
+  "gerado_em": "2026-12-28T14:34:23+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -7,6 +7,60 @@ window.__OFERTAS_DATA__ = {
     "telegram": "https://t.me/zebuscadorcasa"
   },
   "produtos": [
+    {
+      "id": "cesto-de-roupa-40x70-30x50cm-caixa-dobravel",
+      "nome": "Cesto De Roupa 40x70 30x50Cm Caixa Dobrável Brinquedos Cesto Diversa Organizador Cozinha Quarto Casa",
+      "categoria": "Cozinha & Organização",
+      "marca": null,
+      "destaque": null,
+      "imagem_url": "https://cf.shopee.com.br/file/br-11134207-7r98o-mabeeeswsx4mc1",
+      "notas": "Preço inicial da variação (até R$ 14,80)",
+      "is_exemplo": false,
+      "criado_em": "2026-12-28T14:33:37+00:00",
+      "atualizado_em": "2026-12-28T14:33:38+00:00",
+      "ofertas": [
+        {
+          "id": 181,
+          "produto_id": "cesto-de-roupa-40x70-30x50cm-caixa-dobravel",
+          "marketplace": "Shopee",
+          "preco": 11.8,
+          "preco_anterior": null,
+          "cupom": null,
+          "link_afiliado": "https://s.shopee.com.br/4fyulTUdpy",
+          "vendedor": null,
+          "frete_info": null,
+          "coletado_em": "2026-12-28T14:33:38+00:00",
+          "ativa": 1,
+          "preco_final": 11.8,
+          "cupom_info": null
+        }
+      ],
+      "melhor_oferta": {
+        "id": 181,
+        "produto_id": "cesto-de-roupa-40x70-30x50cm-caixa-dobravel",
+        "marketplace": "Shopee",
+        "preco": 11.8,
+        "preco_anterior": null,
+        "cupom": null,
+        "link_afiliado": "https://s.shopee.com.br/4fyulTUdpy",
+        "vendedor": null,
+        "frete_info": null,
+        "coletado_em": "2026-12-28T14:33:38+00:00",
+        "ativa": 1,
+        "preco_final": 11.8,
+        "cupom_info": null
+      },
+      "maior_preco": 11.8,
+      "economia_reais": 0.0,
+      "economia_pct": 0.0,
+      "menor_historico": null,
+      "maior_historico": null,
+      "media_historica": null,
+      "dias_monitorados": 0,
+      "primeiro_registro_em": null,
+      "total_registros_historico": 1,
+      "eh_menor_historico": false
+    },
     {
       "id": "tomada-inteligente-wi-fi-neo-smart-home-avant",
       "nome": "Tomada Inteligente Wi-Fi Neo Smart Home Avant 20A Alexa Google",
