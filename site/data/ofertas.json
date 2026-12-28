@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-28T14:34:23+00:00",
+  "gerado_em": "2026-12-28T14:46:22+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -1411,6 +1411,23 @@
     }
   ],
   "cupons": [
+    {
+      "id": 20,
+      "marketplace": "Mercado Livre",
+      "codigo": "CUPOMRELAMPAGO25",
+      "desconto_texto": "25% OFF",
+      "compra_minima": null,
+      "desconto_maximo": "R$500",
+      "validade": "31/01",
+      "link": "https://meli.la/1WLZerR",
+      "origem": "Painel Web Local",
+      "observacoes": null,
+      "ativo": 1,
+      "criado_em": "2026-12-28T14:38:55+00:00",
+      "atualizado_em": "2026-12-28T14:40:25+00:00",
+      "titulo": "Várias Categorias",
+      "expira_em": "2027-01-31"
+    },
     {
       "id": 16,
       "marketplace": "Mercado Livre",
