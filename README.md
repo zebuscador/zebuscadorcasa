@@ -129,3 +129,22 @@ No chat privado do `@zebuscadorcasabot` (travado pelo `TELEGRAM_ADMIN_USER_ID` d
 .venv\Scripts\python.exe -m http.server 8000 --directory site
 ```
 Acesse `http://localhost:8000`.
+
+---
+
+## Extensão do Chrome — Captura de Cupons + Curadoria IA (Fase 2)
+
+A pasta `extensao_curadoria/` contém uma extensão **Manifest V3** (Side Panel) para capturar produtos elegíveis de páginas paginadas de cupom no **Mercado Livre** diretamente para o Painel Web Local (`http://127.0.0.1:8765/#curadoria`).
+
+### Como instalar (uma única vez)
+1. Abra `chrome://extensions` no Google Chrome.
+2. Ative o **Modo do desenvolvedor** (canto superior direito).
+3. Clique em **Carregar sem compactação** e selecione a pasta `extensao_curadoria/`.
+
+### Fluxo diário de uso
+1. Inicie o Painel Web Local (`scripts\iniciar_painel.bat`).
+2. Abra a lista de produtos elegíveis de um cupom no Mercado Livre e clique no ícone da extensão para abrir o painel lateral.
+3. Escolha o cupom vinculado (ou selecione *Outro código / lista livre*).
+4. Em cada página, clique em **Capturar produtos desta página** (ou pressione **`Alt+Shift+S`**). Itens duplicados são ignorados/atualizados automaticamente e todos ficam vinculados ao cupom no SQLite.
+5. No painel local (`http://127.0.0.1:8765/#curadoria`), rode **🧠 Rodar Curadoria IA** (Gemini) escolhendo o nicho desejado (*Casa, Cozinha & Eletroportáteis*, *Iluminação*, *Ferramentas*, *Tecnologia* ou personalizado).
+6. Nos aprovados, clique em **Abrir no ML ↗**, gere seu link pessoal de afiliado (`meli.la/...`), cole no card e clique em **Cadastrar + Cupom**.

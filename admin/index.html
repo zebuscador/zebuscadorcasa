@@ -45,6 +45,7 @@
       <button type="button" role="tab" id="tab-rotina" aria-selected="true" tabindex="0">📅 Rotina do Dia</button>
       <button type="button" role="tab" id="tab-produtos" aria-selected="false" tabindex="-1">📦 Produtos</button>
       <button type="button" role="tab" id="tab-cupons" aria-selected="false" tabindex="-1">🎟 Cupons</button>
+      <button type="button" role="tab" id="tab-curadoria" aria-selected="false" tabindex="-1">🧠 Curadoria IA</button>
       <button type="button" role="tab" id="tab-campanhas" aria-selected="false" tabindex="-1">🏪 Lojas / Campanhas</button>
       <button type="button" role="tab" id="tab-shopee" aria-selected="false" tabindex="-1">💸 Garimpo Shopee</button>
     </div>
@@ -133,6 +134,108 @@
 
         <h2 class="section-heading">✅ Cupons prontos (ativos no site e para vincular em produtos)</h2>
         <div id="coupons-ready-list" class="list-stack"></div>
+      </div>
+    </section>
+
+    <!-- ABA CURADORIA IA (PRODUTOS ELEGÍVEIS CAPTURADOS PELA EXTENSÃO) -->
+    <section role="tabpanel" id="panel-curadoria" aria-labelledby="tab-curadoria" hidden>
+      <div class="panel-inner">
+        <div class="panel-card">
+          <div class="cur-header-row">
+            <div>
+              <h2>Curadoria de Produtos Elegíveis de Cupons</h2>
+              <p class="muted">Capture páginas de cupom no Mercado Livre com a extensão do Chrome, filtre pelo nicho com Gemini e cadastre os melhores já com o cupom vinculado.</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-cur-refresh">🔄 Atualizar lista</button>
+          </div>
+          <div id="cur-coupon-pills" class="cur-pills"></div>
+          <details class="cur-install-box">
+            <summary>Como instalar a extensão do Chrome (1x apenas)</summary>
+            <ol>
+              <li>Abra <code>chrome://extensions</code> no Chrome e ative o <strong>Modo do desenvolvedor</strong> (canto superior direito).</li>
+              <li>Clique em <strong>Carregar sem compactação</strong> e selecione a pasta <code>extensao_curadoria</code> deste projeto.</li>
+              <li>Fixe o ícone do <strong>Zé Buscador Casa</strong>, abra a lista de produtos elegíveis de um cupom no Mercado Livre e clique em <strong>Capturar produtos desta página</strong> (ou <code>Alt+Shift+S</code>).</li>
+            </ol>
+          </details>
+        </div>
+
+        <div class="panel-card">
+          <h3>🧠 Executar Curadoria com Gemini</h3>
+          <form id="form-cur-ia" class="cur-ia-form">
+            <div class="field">
+              <label for="cur-nicho">Nicho alvo</label>
+              <select id="cur-nicho">
+                <option value="casa">Casa, Cozinha &amp; Eletroportáteis</option>
+                <option value="iluminacao">Iluminação &amp; Casa Inteligente</option>
+                <option value="ferramentas">Ferramentas, Reforma &amp; Bricolagem</option>
+                <option value="tech">Tecnologia &amp; Informática</option>
+                <option value="custom">Outro nicho personalizado...</option>
+              </select>
+            </div>
+            <div class="field" id="cur-nicho-custom-wrap" hidden>
+              <label for="cur-nicho-custom">Nome do nicho personalizado</label>
+              <input type="text" id="cur-nicho-custom" placeholder="Ex.: Pet Shop, Jardinagem, Escritório...">
+            </div>
+            <div class="field">
+              <label for="cur-min-score">Nota mínima (aprovado)</label>
+              <input type="number" id="cur-min-score" min="0" max="100" value="65">
+            </div>
+            <label class="checkbox-label cur-check-inline">
+              <input type="checkbox" id="cur-reavaliar">
+              Reavaliar itens já analisados
+            </label>
+            <button type="submit" class="btn btn-primary" id="btn-cur-run-ia">🧠 Rodar Curadoria IA</button>
+          </form>
+        </div>
+
+        <div class="panel-card">
+          <div class="cur-filters">
+            <div class="field cur-filter-search">
+              <label for="cur-search">Buscar no banco de elegíveis</label>
+              <input type="search" id="cur-search" placeholder="Ex.: airfryer, mop, lampada, avant, potes...">
+            </div>
+            <div class="field">
+              <label for="cur-status">Status</label>
+              <select id="cur-status">
+                <option value="todos">Todos os itens</option>
+                <option value="destaques">⭐ Destaques (Aprovados IA + Selecionados)</option>
+                <option value="aprovado_ia">Aprovados pela IA</option>
+                <option value="selecionado">Selecionados manualmente</option>
+                <option value="capturado">Aguardando IA</option>
+                <option value="cadastrado">Já cadastrados</option>
+                <option value="rejeitado_ia">Rejeitados pela IA</option>
+                <option value="descartado">Descartados</option>
+              </select>
+            </div>
+            <div class="field cur-filter-num">
+              <label for="cur-preco-min">Mín. (R$)</label>
+              <input type="number" id="cur-preco-min" min="0" step="1" placeholder="0">
+            </div>
+            <div class="field cur-filter-num">
+              <label for="cur-preco-max">Máx. (R$)</label>
+              <input type="number" id="cur-preco-max" min="0" step="1" placeholder="∞">
+            </div>
+            <div class="field">
+              <label for="cur-order">Ordenar por</label>
+              <select id="cur-order">
+                <option value="score">Maior nota IA</option>
+                <option value="preco_asc">Menor preço</option>
+                <option value="preco_desc">Maior preço</option>
+                <option value="desconto">Maior desconto %</option>
+                <option value="recente">Capturados por último</option>
+              </select>
+            </div>
+          </div>
+          <div class="cur-filter-footer">
+            <span id="cur-results-count" class="muted">Carregando itens...</span>
+            <div class="cur-clean-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-cur-clean-rejected" hidden>🗑️ Limpar rejeitados</button>
+              <button type="button" class="btn btn-danger btn-sm" id="btn-cur-clean-all" hidden>🧹 Limpar cupom</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="curadoria-grid" class="cur-grid"></div>
       </div>
     </section>
 

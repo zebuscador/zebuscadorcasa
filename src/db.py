@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from src.config import DB_PATH
 
@@ -114,6 +116,36 @@ def init_db(db_path: Path = DB_PATH) -> Path:
                 atualizado_em TEXT
             );
 
+            CREATE TABLE IF NOT EXISTS curadoria_itens (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                cupom_codigo TEXT NOT NULL,
+                cupom_id INTEGER,
+                marketplace TEXT NOT NULL DEFAULT 'Mercado Livre',
+                item_ext_id TEXT,
+                titulo TEXT NOT NULL,
+                url_produto TEXT NOT NULL,
+                preco REAL,
+                preco_anterior REAL,
+                desconto_pct INTEGER,
+                preco_com_cupom REAL,
+                imagem_url TEXT,
+                vendedor TEXT,
+                avaliacao REAL,
+                total_avaliacoes INTEGER,
+                frete_info TEXT,
+                pagina_origem TEXT,
+                nicho_avaliado TEXT,
+                status TEXT NOT NULL DEFAULT 'capturado',
+                ia_relevante INTEGER,
+                ia_score INTEGER,
+                ia_categoria TEXT,
+                ia_motivo TEXT,
+                produto_cadastrado_id TEXT,
+                capturado_em TEXT,
+                atualizado_em TEXT,
+                UNIQUE(cupom_codigo, url_produto)
+            );
+
             CREATE INDEX IF NOT EXISTS idx_ofertas_prod_mkt_ativa
                 ON ofertas(produto_id, marketplace, ativa);
             CREATE INDEX IF NOT EXISTS idx_historico_prod
@@ -122,6 +154,8 @@ def init_db(db_path: Path = DB_PATH) -> Path:
                 ON cupons(marketplace, ativo);
             CREATE INDEX IF NOT EXISTS idx_campanhas_ativo
                 ON campanhas(ativo, atualizado_em);
+            CREATE INDEX IF NOT EXISTS idx_curadoria_cupom_status
+                ON curadoria_itens(cupom_codigo, status);
             """
         )
         existing_cols = {
@@ -1136,3 +1170,470 @@ def set_bot_state(chave: str, valor: str, db_path: Path = DB_PATH) -> None:
             """,
             (chave, valor, _now_iso()),
         )
+
+
+# --- CURADORIA DE PRODUTOS ELEGÍVEIS DE CUPONS ---
+
+_CURADORIA_STATUS_VALIDOS = {
+    "capturado",
+    "aprovado_ia",
+    "rejeitado_ia",
+    "selecionado",
+    "descartado",
+    "cadastrado",
+}
+
+
+def normalize_curadoria_url(url: str) -> tuple[str, str | None]:
+    """Remove tracking/fragmentos de URLs de produto e extrai o ID MLB quando existir."""
+    raw = str(url or "").strip()
+    if not raw:
+        return "", None
+    parsed = urlsplit(raw)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return "", None
+    # Remove query strings de tracking e fragmento; preserva o caminho canônico do produto
+    clean_path = re.sub(r"/{2,}", "/", parsed.path).rstrip("/")
+    clean_url = urlunsplit((parsed.scheme.lower(), parsed.netloc.lower(), clean_path, "", ""))
+    ext_match = re.search(r"(MLB-?\d{6,})", clean_url, re.IGNORECASE)
+    item_ext_id = ext_match.group(1).replace("-", "").upper() if ext_match else None
+    return clean_url, item_ext_id
+
+
+def upsert_curadoria_itens(
+    cupom_codigo: str,
+    itens: list[dict[str, Any]],
+    marketplace: str = "Mercado Livre",
+    cupom_id: int | None = None,
+    pagina_origem: str | None = None,
+    db_path: Path = DB_PATH,
+) -> dict[str, Any]:
+    """Salva/atualiza itens capturados vinculados a um cupom sem apagar status ou notas da IA."""
+    from src.coupon_parser import calculate_coupon_discount
+
+    init_db(db_path)
+    codigo = str(cupom_codigo or "").strip().upper()
+    if not codigo:
+        raise ValueError("Código do cupom é obrigatório.")
+    mkt = str(marketplace or "Mercado Livre").strip() or "Mercado Livre"
+
+    cupom_row = (
+        obter_cupom(cupom_id, db_path=db_path)
+        if cupom_id is not None
+        else obter_cupom_por_codigo(codigo, db_path=db_path)
+    )
+    resolved_cupom_id = int(cupom_row["id"]) if cupom_row else cupom_id
+    now = _now_iso()
+
+    inseridos = 0
+    atualizados = 0
+    ignorados = 0
+
+    with get_connection(db_path) as conn:
+        for raw in itens:
+            titulo = re.sub(r"\s+", " ", str(raw.get("titulo") or "")).strip()
+            clean_url, item_ext_id = normalize_curadoria_url(str(raw.get("url_produto") or ""))
+            if len(titulo) < 3 or not clean_url:
+                ignorados += 1
+                continue
+
+            preco_val: float | None = None
+            if raw.get("preco") is not None:
+                try:
+                    p = float(raw["preco"])
+                    preco_val = round(p, 2) if p > 0 else None
+                except (TypeError, ValueError):
+                    preco_val = None
+
+            preco_ant_val: float | None = None
+            if raw.get("preco_anterior") is not None:
+                try:
+                    pa = float(raw["preco_anterior"])
+                    preco_ant_val = round(pa, 2) if pa > 0 else None
+                except (TypeError, ValueError):
+                    preco_ant_val = None
+
+            desc_pct_val: int | None = None
+            if raw.get("desconto_pct") is not None:
+                try:
+                    d = int(round(float(raw["desconto_pct"])))
+                    desc_pct_val = d if 0 < d < 100 else None
+                except (TypeError, ValueError):
+                    desc_pct_val = None
+            elif preco_ant_val and preco_val and preco_ant_val > preco_val:
+                desc_pct_val = int(round((1 - preco_val / preco_ant_val) * 100))
+
+            preco_com_cupom: float | None = None
+            if preco_val and cupom_row:
+                calc = calculate_coupon_discount(preco_val, cupom_row)
+                if calc.get("aplicavel") and calc.get("preco_com_cupom"):
+                    preco_com_cupom = round(float(calc["preco_com_cupom"]), 2)
+
+            imagem_url = str(raw.get("imagem_url") or "").strip() or None
+            if imagem_url and not imagem_url.startswith(("http://", "https://")):
+                imagem_url = None
+            vendedor = str(raw.get("vendedor") or "").strip()[:120] or None
+
+            avaliacao_val: float | None = None
+            if raw.get("avaliacao") is not None:
+                try:
+                    av = float(raw["avaliacao"])
+                    avaliacao_val = round(av, 2) if 0 < av <= 5.0 else None
+                except (TypeError, ValueError):
+                    avaliacao_val = None
+
+            total_av_val: int | None = None
+            if raw.get("total_avaliacoes") is not None:
+                try:
+                    ta = int(raw["total_avaliacoes"])
+                    total_av_val = ta if ta >= 0 else None
+                except (TypeError, ValueError):
+                    total_av_val = None
+
+            frete_info = str(raw.get("frete_info") or "").strip()[:120] or None
+            pag_origem = str(pagina_origem or raw.get("pagina_origem") or "").strip()[:500] or None
+
+            existing = conn.execute(
+                "SELECT id FROM curadoria_itens WHERE cupom_codigo = ? AND url_produto = ?",
+                (codigo, clean_url),
+            ).fetchone()
+
+            if existing:
+                conn.execute(
+                    """
+                    UPDATE curadoria_itens
+                    SET cupom_id = COALESCE(?, cupom_id),
+                        marketplace = ?,
+                        item_ext_id = COALESCE(?, item_ext_id),
+                        titulo = ?,
+                        preco = COALESCE(?, preco),
+                        preco_anterior = COALESCE(?, preco_anterior),
+                        desconto_pct = COALESCE(?, desconto_pct),
+                        preco_com_cupom = COALESCE(?, preco_com_cupom),
+                        imagem_url = COALESCE(?, imagem_url),
+                        vendedor = COALESCE(?, vendedor),
+                        avaliacao = COALESCE(?, avaliacao),
+                        total_avaliacoes = COALESCE(?, total_avaliacoes),
+                        frete_info = COALESCE(?, frete_info),
+                        pagina_origem = COALESCE(?, pagina_origem),
+                        atualizado_em = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        resolved_cupom_id,
+                        mkt,
+                        item_ext_id,
+                        titulo[:260],
+                        preco_val,
+                        preco_ant_val,
+                        desc_pct_val,
+                        preco_com_cupom,
+                        imagem_url,
+                        vendedor,
+                        avaliacao_val,
+                        total_av_val,
+                        frete_info,
+                        pag_origem,
+                        now,
+                        int(existing["id"]),
+                    ),
+                )
+                atualizados += 1
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO curadoria_itens (
+                        cupom_codigo, cupom_id, marketplace, item_ext_id, titulo, url_produto,
+                        preco, preco_anterior, desconto_pct, preco_com_cupom, imagem_url,
+                        vendedor, avaliacao, total_avaliacoes, frete_info, pagina_origem,
+                        status, capturado_em, atualizado_em
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'capturado', ?, ?)
+                    """,
+                    (
+                        codigo,
+                        resolved_cupom_id,
+                        mkt,
+                        item_ext_id,
+                        titulo[:260],
+                        clean_url,
+                        preco_val,
+                        preco_ant_val,
+                        desc_pct_val,
+                        preco_com_cupom,
+                        imagem_url,
+                        vendedor,
+                        avaliacao_val,
+                        total_av_val,
+                        frete_info,
+                        pag_origem,
+                        now,
+                        now,
+                    ),
+                )
+                inseridos += 1
+
+        total_cupom = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM curadoria_itens WHERE cupom_codigo = ?",
+                (codigo,),
+            ).fetchone()[0]
+        )
+
+    return {
+        "cupom_codigo": codigo,
+        "cupom_id": resolved_cupom_id,
+        "marketplace": mkt,
+        "inseridos": inseridos,
+        "atualizados": atualizados,
+        "ignorados": ignorados,
+        "total_cupom": total_cupom,
+    }
+
+
+def listar_curadoria_resumo(db_path: Path = DB_PATH) -> list[dict[str, Any]]:
+    """Retorna o resumo de itens capturados agrupado por cupom."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                ci.cupom_codigo,
+                MAX(ci.cupom_id) AS cupom_id,
+                MAX(ci.marketplace) AS marketplace,
+                COUNT(*) AS total,
+                SUM(CASE WHEN ci.status = 'capturado' THEN 1 ELSE 0 END) AS capturados,
+                SUM(CASE WHEN ci.status = 'aprovado_ia' THEN 1 ELSE 0 END) AS aprovados_ia,
+                SUM(CASE WHEN ci.status = 'selecionado' THEN 1 ELSE 0 END) AS selecionados,
+                SUM(CASE WHEN ci.status = 'cadastrado' THEN 1 ELSE 0 END) AS cadastrados,
+                SUM(CASE WHEN ci.status = 'rejeitado_ia' THEN 1 ELSE 0 END) AS rejeitados_ia,
+                SUM(CASE WHEN ci.status = 'descartado' THEN 1 ELSE 0 END) AS descartados,
+                MAX(ci.atualizado_em) AS ultima_captura,
+                c.desconto_texto AS cupom_desconto_texto,
+                c.validade AS cupom_validade,
+                c.expira_em AS cupom_expira_em,
+                c.ativo AS cupom_ativo,
+                c.titulo AS cupom_titulo,
+                c.link AS cupom_link
+            FROM curadoria_itens ci
+            LEFT JOIN cupons c
+              ON c.id = ci.cupom_id
+              OR (ci.cupom_id IS NULL AND UPPER(c.codigo) = ci.cupom_codigo AND c.marketplace = ci.marketplace)
+            GROUP BY ci.cupom_codigo
+            ORDER BY MAX(ci.atualizado_em) DESC
+            """
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def listar_curadoria_itens(
+    cupom_codigo: str | None = None,
+    status: str | None = None,
+    busca: str | None = None,
+    preco_min: float | None = None,
+    preco_max: float | None = None,
+    ordenacao: str = "score",
+    limit: int = 300,
+    db_path: Path = DB_PATH,
+) -> list[dict[str, Any]]:
+    """Lista itens capturados com filtros de cupom, status, busca textual e faixa de preço."""
+    init_db(db_path)
+    clauses: list[str] = []
+    params: list[Any] = []
+
+    if cupom_codigo and cupom_codigo.strip().upper() not in ("", "TODOS"):
+        clauses.append("ci.cupom_codigo = ?")
+        params.append(cupom_codigo.strip().upper())
+
+    st = (status or "").strip().lower()
+    if st == "destaques":
+        clauses.append("ci.status IN ('aprovado_ia', 'selecionado')")
+    elif st and st != "todos":
+        clauses.append("ci.status = ?")
+        params.append(st)
+
+    if busca and busca.strip():
+        like = f"%{busca.strip().lower()}%"
+        clauses.append(
+            "(LOWER(ci.titulo) LIKE ? OR LOWER(COALESCE(ci.vendedor, '')) LIKE ? "
+            "OR LOWER(COALESCE(ci.ia_categoria, '')) LIKE ? "
+            "OR LOWER(COALESCE(ci.ia_motivo, '')) LIKE ? "
+            "OR LOWER(ci.cupom_codigo) LIKE ?)"
+        )
+        params.extend([like, like, like, like, like])
+
+    if preco_min is not None:
+        clauses.append("COALESCE(ci.preco_com_cupom, ci.preco, 0) >= ?")
+        params.append(float(preco_min))
+
+    if preco_max is not None:
+        clauses.append("COALESCE(ci.preco_com_cupom, ci.preco, 9999999) <= ?")
+        params.append(float(preco_max))
+
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    order_map = {
+        "score": "COALESCE(ci.ia_score, -1) DESC, COALESCE(ci.preco_com_cupom, ci.preco, 9999999) ASC, ci.id DESC",
+        "preco_asc": "COALESCE(ci.preco_com_cupom, ci.preco, 9999999) ASC, COALESCE(ci.ia_score, -1) DESC",
+        "preco_desc": "COALESCE(ci.preco_com_cupom, ci.preco, -1) DESC, COALESCE(ci.ia_score, -1) DESC",
+        "desconto": "COALESCE(ci.desconto_pct, -1) DESC, COALESCE(ci.ia_score, -1) DESC",
+        "recente": "ci.atualizado_em DESC, ci.id DESC",
+    }
+    order_sql = order_map.get(ordenacao, order_map["score"])
+    safe_limit = max(1, min(int(limit or 300), 1000))
+    params.append(safe_limit)
+
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            f"""
+            SELECT ci.*, c.desconto_texto AS cupom_desconto_texto, c.validade AS cupom_validade
+            FROM curadoria_itens ci
+            LEFT JOIN cupons c ON c.id = ci.cupom_id
+            {where_sql}
+            ORDER BY {order_sql}
+            LIMIT ?
+            """,
+            tuple(params),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def obter_curadoria_item(item_id: int, db_path: Path = DB_PATH) -> dict[str, Any] | None:
+    """Obtém um item capturado pelo ID."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM curadoria_itens WHERE id = ?",
+            (int(item_id),),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def atualizar_curadoria_ia_lote(
+    updates: list[dict[str, Any]],
+    nicho_avaliado: str,
+    min_score: int = 65,
+    db_path: Path = DB_PATH,
+) -> dict[str, int]:
+    """Grava avaliações da IA sem sobrescrever itens já marcados como selecionado/cadastrado."""
+    init_db(db_path)
+    now = _now_iso()
+    aprovados = 0
+    rejeitados = 0
+    preservados = 0
+
+    with get_connection(db_path) as conn:
+        for ev in updates:
+            item_id = int(ev["id"])
+            row = conn.execute(
+                "SELECT status FROM curadoria_itens WHERE id = ?",
+                (item_id,),
+            ).fetchone()
+            if not row:
+                continue
+
+            relevante = bool(ev.get("relevante"))
+            score = max(0, min(100, int(ev.get("score") or 0)))
+            categoria = str(ev.get("categoria") or "").strip()[:60] or None
+            motivo = str(ev.get("motivo") or "").strip()[:120] or None
+            current_status = str(row["status"] or "")
+
+            if current_status in ("selecionado", "cadastrado"):
+                new_status = current_status
+                preservados += 1
+            elif relevante and score >= int(min_score):
+                new_status = "aprovado_ia"
+                aprovados += 1
+            else:
+                new_status = "rejeitado_ia"
+                rejeitados += 1
+
+            conn.execute(
+                """
+                UPDATE curadoria_itens
+                SET ia_relevante = ?,
+                    ia_score = ?,
+                    ia_categoria = ?,
+                    ia_motivo = ?,
+                    nicho_avaliado = ?,
+                    status = ?,
+                    atualizado_em = ?
+                WHERE id = ?
+                """,
+                (
+                    1 if relevante else 0,
+                    score,
+                    categoria,
+                    motivo,
+                    nicho_avaliado,
+                    new_status,
+                    now,
+                    item_id,
+                ),
+            )
+
+    return {
+        "aprovados": aprovados,
+        "rejeitados": rejeitados,
+        "preservados": preservados,
+    }
+
+
+def atualizar_curadoria_item_status(
+    item_id: int,
+    status: str,
+    produto_cadastrado_id: str | None = None,
+    db_path: Path = DB_PATH,
+) -> dict[str, Any] | None:
+    """Atualiza manualmente o status de um item de curadoria."""
+    init_db(db_path)
+    st = str(status or "").strip().lower()
+    if st not in _CURADORIA_STATUS_VALIDOS:
+        raise ValueError(f"Status inválido: {status}")
+    with get_connection(db_path) as conn:
+        if produto_cadastrado_id is not None:
+            conn.execute(
+                """
+                UPDATE curadoria_itens
+                SET status = ?, produto_cadastrado_id = ?, atualizado_em = ?
+                WHERE id = ?
+                """,
+                (st, produto_cadastrado_id, _now_iso(), int(item_id)),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE curadoria_itens
+                SET status = ?, atualizado_em = ?
+                WHERE id = ?
+                """,
+                (st, _now_iso(), int(item_id)),
+            )
+        row = conn.execute(
+            "SELECT * FROM curadoria_itens WHERE id = ?",
+            (int(item_id),),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def limpar_curadoria_cupom(
+    cupom_codigo: str,
+    apenas_rejeitados: bool = False,
+    db_path: Path = DB_PATH,
+) -> int:
+    """Remove itens capturados de um cupom (todos ou apenas rejeitados/descartados)."""
+    init_db(db_path)
+    codigo = str(cupom_codigo or "").strip().upper()
+    with get_connection(db_path) as conn:
+        if apenas_rejeitados:
+            cur = conn.execute(
+                """
+                DELETE FROM curadoria_itens
+                WHERE cupom_codigo = ? AND status IN ('rejeitado_ia', 'descartado')
+                """,
+                (codigo,),
+            )
+        else:
+            cur = conn.execute(
+                "DELETE FROM curadoria_itens WHERE cupom_codigo = ?",
+                (codigo,),
+            )
+        return int(cur.rowcount or 0)

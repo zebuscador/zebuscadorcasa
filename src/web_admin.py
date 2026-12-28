@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from src.ai_matcher import is_gemini_configured
 from src.build_site import build_site_data
 from src.card_gen import generate_cards_for_product, generate_coupon_card
+from src.curation_ai import curate_items_with_gemini, list_niche_profiles
 from src.config import (
     BASE_DIR,
     BRAND_HANDLE,
@@ -52,25 +53,32 @@ from src.db import (
     atualizar_campanha,
     atualizar_cupom_oferta,
     atualizar_cupom_por_id,
+    atualizar_curadoria_ia_lote,
+    atualizar_curadoria_item_status,
     criar_campanha,
     desativar_campanha_por_id,
     desativar_cupom_por_id,
     desativar_oferta_por_id,
     get_bot_state,
     init_db,
+    limpar_curadoria_cupom,
     listar_campanhas,
     listar_comparativos,
     listar_cupons,
+    listar_curadoria_itens,
+    listar_curadoria_resumo,
     listar_produtos_com_cupom,
     listar_publicacoes_do_dia,
     obter_campanha,
     obter_cupom,
     obter_cupom_por_codigo,
+    obter_curadoria_item,
     obter_oferta,
     registrar_oferta,
     remover_produto,
     set_bot_state,
     upsert_cupom,
+    upsert_curadoria_itens,
     upsert_produto,
 )
 from src.link_extractor import (
@@ -173,6 +181,48 @@ class CampaignCreatePayload(BaseModel):
     descricao: str | None = None
     cupom: str | None = None
     validade: str | None = None
+
+
+class CapturedItemPayload(BaseModel):
+    titulo: str
+    url_produto: str
+    preco: float | None = None
+    preco_anterior: float | None = None
+    desconto_pct: int | None = None
+    imagem_url: str | None = None
+    vendedor: str | None = None
+    avaliacao: float | None = None
+    total_avaliacoes: int | None = None
+    frete_info: str | None = None
+
+
+class CaptureBatchPayload(BaseModel):
+    cupom_codigo: str
+    marketplace: str = "Mercado Livre"
+    pagina_origem: str | None = None
+    itens: list[CapturedItemPayload]
+
+
+class RunCurationPayload(BaseModel):
+    cupom_codigo: str | None = None
+    nicho: str = "casa"
+    nicho_custom: str | None = None
+    reavaliar_todos: bool = False
+    min_score: int = 65
+    max_itens: int = 150
+
+
+class UpdateCuradoriaStatusPayload(BaseModel):
+    status: str
+
+
+class RegisterCuratedProductPayload(BaseModel):
+    link_afiliado: str
+    categoria: str | None = None
+    nome: str | None = None
+    notas: str | None = None
+    preco: float | None = None
+    vincular_cupom: bool = True
     link_afiliado: str
 
 
@@ -1662,6 +1712,282 @@ def create_app(
         iso = d_obj.isoformat()
         _save_calendar_state(iso, {}, db_path)
         return _build_daily_calendar(iso, db_path=db_path)
+
+    # --- CURADORIA DE PRODUTOS ELEGÍVEIS DE CUPONS (FASE 2) ---
+
+    @app.get("/api/curadoria/cupons")
+    def api_curadoria_cupons() -> dict[str, Any]:
+        cupons_ativos = listar_cupons(
+            apenas_ativos=True,
+            apenas_com_link=False,
+            ocultar_expirados=True,
+            db_path=db_path,
+        )
+        resumos = listar_curadoria_resumo(db_path=db_path)
+        return {
+            "cupons_ativos": cupons_ativos,
+            "resumos": resumos,
+            "nichos": list_niche_profiles(),
+        }
+
+    @app.post("/api/curadoria/capturar")
+    def api_curadoria_capturar(payload: CaptureBatchPayload) -> dict[str, Any]:
+        codigo = (payload.cupom_codigo or "").strip().upper()
+        if not codigo:
+            raise HTTPException(status_code=400, detail="Informe o código do cupom.")
+        if not payload.itens:
+            raise HTTPException(status_code=400, detail="Nenhum produto enviado para captura.")
+        try:
+            res = upsert_curadoria_itens(
+                cupom_codigo=codigo,
+                itens=[item.model_dump() for item in payload.itens],
+                marketplace=payload.marketplace or "Mercado Livre",
+                pagina_origem=payload.pagina_origem,
+                db_path=db_path,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return res
+
+    @app.get("/api/curadoria/itens")
+    def api_curadoria_itens(
+        cupom_codigo: str | None = Query(default=None),
+        status: str | None = Query(default=None),
+        busca: str | None = Query(default=None),
+        preco_min: float | None = Query(default=None),
+        preco_max: float | None = Query(default=None),
+        ordenacao: str = Query(default="score"),
+        limit: int = Query(default=300, ge=1, le=1000),
+    ) -> dict[str, Any]:
+        itens = listar_curadoria_itens(
+            cupom_codigo=cupom_codigo,
+            status=status,
+            busca=busca,
+            preco_min=preco_min,
+            preco_max=preco_max,
+            ordenacao=ordenacao,
+            limit=limit,
+            db_path=db_path,
+        )
+        return {"itens": itens, "total": len(itens)}
+
+    @app.post("/api/curadoria/executar-ia")
+    def api_curadoria_executar_ia(payload: RunCurationPayload) -> dict[str, Any]:
+        if not is_gemini_configured():
+            raise HTTPException(
+                status_code=400,
+                detail="GEMINI_API_KEY não configurada no arquivo .env.",
+            )
+
+        codigo = (payload.cupom_codigo or "").strip().upper()
+        if codigo == "TODOS":
+            codigo = ""
+        nicho = (payload.nicho or "casa").strip().lower()
+        nicho_custom = (payload.nicho_custom or "").strip() or None
+        nicho_key = (
+            f"custom:{nicho_custom.lower()[:40]}"
+            if nicho == "custom" and nicho_custom
+            else nicho
+        )
+        min_score = max(0, min(100, int(payload.min_score or 65)))
+        max_itens = max(1, min(300, int(payload.max_itens or 150)))
+
+        candidatos = listar_curadoria_itens(
+            cupom_codigo=codigo or None,
+            status="todos",
+            ordenacao="recente",
+            limit=1000,
+            db_path=db_path,
+        )
+        if payload.reavaliar_todos:
+            elegiveis = [
+                it for it in candidatos if it.get("status") not in ("cadastrado", "descartado")
+            ]
+        else:
+            elegiveis = [
+                it
+                for it in candidatos
+                if it.get("status") not in ("cadastrado", "descartado")
+                and (it.get("ia_score") is None or it.get("nicho_avaliado") != nicho_key)
+            ]
+
+        elegiveis = elegiveis[:max_itens]
+        if not elegiveis:
+            return {
+                "ok": True,
+                "avaliados": 0,
+                "aprovados": 0,
+                "rejeitados": 0,
+                "preservados": 0,
+                "mensagem": "Nenhum item pendente de avaliação para este filtro.",
+                "resumos": listar_curadoria_resumo(db_path=db_path),
+            }
+
+        cupom_info = None
+        if codigo:
+            cupom_info = obter_cupom_por_codigo(codigo, db_path=db_path)
+
+        try:
+            ia_res = curate_items_with_gemini(
+                items=elegiveis,
+                nicho=nicho,
+                nicho_custom=nicho_custom,
+                cupom_info=cupom_info,
+                batch_size=35,
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Falha ao executar curadoria com Gemini: {exc}",
+            ) from exc
+
+        counts = atualizar_curadoria_ia_lote(
+            updates=ia_res["evaluations"],
+            nicho_avaliado=ia_res["nicho_key"],
+            min_score=min_score,
+            db_path=db_path,
+        )
+        return {
+            "ok": True,
+            "avaliados": ia_res["total_avaliados"],
+            "lotes": ia_res["lotes"],
+            "model": ia_res["model"],
+            "nicho_label": ia_res["nicho_label"],
+            **counts,
+            "resumos": listar_curadoria_resumo(db_path=db_path),
+        }
+
+    @app.patch("/api/curadoria/itens/{item_id}")
+    def api_curadoria_patch_item(
+        item_id: int, payload: UpdateCuradoriaStatusPayload
+    ) -> dict[str, Any]:
+        item = obter_curadoria_item(item_id, db_path=db_path)
+        if not item:
+            raise HTTPException(status_code=404, detail="Item não encontrado.")
+        try:
+            updated = atualizar_curadoria_item_status(
+                item_id, payload.status, db_path=db_path
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "item": updated}
+
+    @app.post("/api/curadoria/itens/{item_id}/cadastrar")
+    def api_curadoria_cadastrar_item(
+        item_id: int, payload: RegisterCuratedProductPayload
+    ) -> dict[str, Any]:
+        item = obter_curadoria_item(item_id, db_path=db_path)
+        if not item:
+            raise HTTPException(status_code=404, detail="Item não encontrado.")
+
+        link_afiliado = (payload.link_afiliado or "").strip()
+        marketplace = item.get("marketplace") or detect_marketplace(link_afiliado)
+        ok_link, reason_link = classify_affiliate_link(link_afiliado, marketplace)
+        if not ok_link:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Link de afiliado inválido para {marketplace}: {reason_link}",
+            )
+
+        meta: dict[str, Any] = {}
+        try:
+            meta = extract_link_metadata(link_afiliado) or {}
+        except Exception:
+            meta = {}
+
+        nome_final = (
+            (payload.nome or "").strip()
+            or str(meta.get("titulo") or "").strip()
+            or str(item.get("titulo") or "").strip()
+        )
+        if not nome_final:
+            raise HTTPException(status_code=400, detail="Não foi possível determinar o nome do produto.")
+
+        categoria_final = (
+            (payload.categoria or "").strip()
+            or str(item.get("ia_categoria") or "").strip()
+            or "Casa & Cozinha"
+        )
+        preco_final = payload.preco
+        if preco_final is None or preco_final <= 0:
+            preco_meta = meta.get("preco")
+            if preco_meta and float(preco_meta) > 0:
+                preco_final = float(preco_meta)
+            elif item.get("preco") and float(item["preco"]) > 0:
+                preco_final = float(item["preco"])
+        if preco_final is None or preco_final <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Informe o preço do produto (não foi possível detectar automaticamente).",
+            )
+
+        imagem_final = str(meta.get("imagem_url") or item.get("imagem_url") or "").strip() or None
+        notas_final = (payload.notas or "").strip() or None
+        frete_final = str(meta.get("frete_info") or item.get("frete_info") or "").strip() or None
+        vendedor_final = str(item.get("vendedor") or "").strip() or None
+
+        slug = slugify(nome_final)
+        upsert_produto(
+            produto_id=slug,
+            nome=nome_final,
+            categoria=categoria_final,
+            marca=str(meta.get("marca") or "").strip() or None,
+            imagem_url=imagem_final,
+            notas=notas_final,
+            db_path=db_path,
+        )
+
+        cupom_vinculado = None
+        if payload.vincular_cupom and item.get("cupom_codigo"):
+            codigo_cp = str(item["cupom_codigo"]).strip().upper()
+            cupom_row = obter_cupom_por_codigo(codigo_cp, db_path=db_path)
+            if cupom_row:
+                cupom_vinculado = codigo_cp
+
+        oferta_id = registrar_oferta(
+            produto_id=slug,
+            marketplace=marketplace,
+            preco=round(float(preco_final), 2),
+            link_afiliado=link_afiliado,
+            preco_anterior=float(item["preco_anterior"]) if item.get("preco_anterior") else None,
+            cupom=cupom_vinculado,
+            vendedor=vendedor_final,
+            frete_info=frete_final,
+            db_path=db_path,
+        )
+
+        atualizar_curadoria_item_status(
+            item_id=item_id,
+            status="cadastrado",
+            produto_cadastrado_id=slug,
+            db_path=db_path,
+        )
+        build_site_data(db_path=db_path, site_data_dir=site_data_dir)
+        return {
+            "ok": True,
+            "produto_id": slug,
+            "oferta_id": oferta_id,
+            "nome": nome_final,
+            "preco": round(float(preco_final), 2),
+            "categoria": categoria_final,
+            "cupom_vinculado": cupom_vinculado,
+        }
+
+    @app.delete("/api/curadoria/cupons/{cupom_codigo}")
+    def api_curadoria_limpar_cupom(
+        cupom_codigo: str,
+        apenas_rejeitados: bool = Query(default=False),
+    ) -> dict[str, Any]:
+        removidos = limpar_curadoria_cupom(
+            cupom_codigo=cupom_codigo,
+            apenas_rejeitados=apenas_rejeitados,
+            db_path=db_path,
+        )
+        return {
+            "ok": True,
+            "cupom_codigo": cupom_codigo.strip().upper(),
+            "removidos": removidos,
+        }
 
     return app
 

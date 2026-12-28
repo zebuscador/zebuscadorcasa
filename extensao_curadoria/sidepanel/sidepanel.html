@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Zé Buscador Casa — Captura de Cupons</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header class="sp-header">
+    <img src="../icons/icon-48.png" alt="Logo Zé Buscador Casa" width="32" height="32" class="sp-logo">
+    <div class="sp-brand">
+      <strong>Zé Buscador Casa</strong>
+      <span id="conn-badge" class="conn-badge offline">Verificando painel...</span>
+    </div>
+    <button type="button" id="btn-refresh" class="icon-btn" title="Recarregar cupons">🔄</button>
+  </header>
+
+  <main class="sp-main">
+    <section class="sp-card">
+      <label for="coupon-select" class="sp-label">Cupom vinculado</label>
+      <select id="coupon-select" class="sp-select">
+        <option value="">Carregando cupons...</option>
+      </select>
+      <div id="custom-coupon-wrap" class="custom-wrap" hidden>
+        <label for="custom-coupon-input" class="sp-label">Código do cupom / lista</label>
+        <input type="text" id="custom-coupon-input" class="sp-input" placeholder="Ex.: CUPOMNAHORA ou LISTA_CASA">
+      </div>
+      <p id="coupon-meta" class="sp-meta">Escolha o cupom para vincular automaticamente todos os produtos capturados.</p>
+    </section>
+
+    <section class="sp-card">
+      <div class="tab-info">
+        <span id="tab-badge" class="tab-badge">Aguardando aba</span>
+        <span id="page-saved-badge" class="saved-badge" hidden>✓ Página já capturada</span>
+      </div>
+      <p id="tab-url" class="tab-url">—</p>
+      <button type="button" id="btn-capture" class="btn-capture">
+        📥 Capturar produtos desta página
+      </button>
+      <p class="shortcut-hint">Dica: enquanto pagina no ML, use <strong>Alt+Shift+S</strong> para capturar sem tirar o mouse da seta!</p>
+    </section>
+
+    <div id="feedback" class="feedback" role="status" aria-live="polite" hidden></div>
+
+    <section class="sp-card">
+      <div class="stats-row">
+        <div class="stat-box">
+          <span class="stat-num" id="stat-total">0</span>
+          <span class="stat-lbl">No banco (cupom)</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-num" id="stat-pages">0</span>
+          <span class="stat-lbl">Páginas capturadas</span>
+        </div>
+      </div>
+      <div id="last-preview" class="last-preview" hidden>
+        <p class="sp-label">Última captura</p>
+        <ul id="preview-list" class="preview-list"></ul>
+      </div>
+    </section>
+
+    <a id="link-open-panel" class="btn-panel" href="http://127.0.0.1:8765/#curadoria" target="_blank" rel="noopener noreferrer">
+      🧠 Abrir Curadoria IA no Painel ↗
+    </a>
+  </main>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>

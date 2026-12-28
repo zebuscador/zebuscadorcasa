@@ -8,6 +8,9 @@
     campanhas: [],
     calendario: null,
     calendarioData: null,
+    curadoriaCupom: "TODOS",
+    curadoriaResumos: [],
+    curadoriaItens: [],
     currentPreviewSlug: null,
     currentShopeeTargetSlug: null,
     sharePublishFn: null,
@@ -186,6 +189,10 @@
       if (focusTab) targetTab.focus();
       if (targetTab.id === "tab-rotina") loadCalendario(state.calendarioData);
       if (targetTab.id === "tab-cupons") loadCupons();
+      if (targetTab.id === "tab-curadoria") {
+        loadCuradoriaResumo();
+        loadCuradoriaItens();
+      }
       if (targetTab.id === "tab-campanhas") loadCampanhas();
     }
 
@@ -201,6 +208,11 @@
         }
       });
     });
+
+    if (window.location.hash === "#curadoria") {
+      const curTab = document.getElementById("tab-curadoria");
+      if (curTab) activate(curTab, false);
+    }
   }
 
   // Status strip
@@ -1523,10 +1535,428 @@
     }
   }
 
+  // --- CURADORIA IA (FASE 2) ---
+  const CUR_STATUS_LABELS = {
+    capturado: "Aguardando IA",
+    aprovado_ia: "Aprovado IA",
+    selecionado: "Selecionado",
+    cadastrado: "Cadastrado",
+    rejeitado_ia: "Rejeitado IA",
+    descartado: "Descartado",
+  };
+
+  async function loadCuradoriaResumo() {
+    try {
+      const data = await api("/api/curadoria/cupons");
+      state.curadoriaResumos = Array.isArray(data.resumos) ? data.resumos : [];
+      if (
+        state.curadoriaCupom !== "TODOS" &&
+        !state.curadoriaResumos.some((r) => r.cupom_codigo === state.curadoriaCupom)
+      ) {
+        state.curadoriaCupom = "TODOS";
+      }
+      renderCuradoriaPills();
+    } catch (err) {
+      showStatus("Erro ao carregar resumo da curadoria: " + err.message, "error");
+    }
+  }
+
+  function renderCuradoriaPills() {
+    const box = document.getElementById("cur-coupon-pills");
+    if (!box) return;
+    box.replaceChildren();
+
+    const totalGeral = state.curadoriaResumos.reduce((acc, r) => acc + Number(r.total || 0), 0);
+    const allBtn = el("button", "cur-pill", `Todos os cupons (${totalGeral})`);
+    allBtn.type = "button";
+    allBtn.setAttribute("aria-pressed", String(state.curadoriaCupom === "TODOS"));
+    allBtn.addEventListener("click", () => {
+      state.curadoriaCupom = "TODOS";
+      renderCuradoriaPills();
+      loadCuradoriaItens();
+    });
+    box.appendChild(allBtn);
+
+    state.curadoriaResumos.forEach((r) => {
+      const code = r.cupom_codigo;
+      const desc = r.cupom_desconto_texto ? ` ${r.cupom_desconto_texto}` : "";
+      const destaques = Number(r.aprovados_ia || 0) + Number(r.selecionados || 0);
+      const label = `🎟 ${code}${desc} • ${r.total} itens${destaques > 0 ? ` (${destaques} ⭐)` : ""}`;
+      const btn = el("button", "cur-pill", label);
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", String(state.curadoriaCupom === code));
+      btn.addEventListener("click", () => {
+        state.curadoriaCupom = code;
+        renderCuradoriaPills();
+        loadCuradoriaItens();
+      });
+      box.appendChild(btn);
+    });
+
+    const isSingle = state.curadoriaCupom !== "TODOS";
+    const cleanRejBtn = document.getElementById("btn-cur-clean-rejected");
+    const cleanAllBtn = document.getElementById("btn-cur-clean-all");
+    if (cleanRejBtn) cleanRejBtn.hidden = !isSingle;
+    if (cleanAllBtn) cleanAllBtn.hidden = !isSingle;
+  }
+
+  async function loadCuradoriaItens() {
+    const params = new URLSearchParams();
+    if (state.curadoriaCupom && state.curadoriaCupom !== "TODOS") {
+      params.set("cupom_codigo", state.curadoriaCupom);
+    }
+    const status = document.getElementById("cur-status")?.value || "todos";
+    const busca = document.getElementById("cur-search")?.value.trim() || "";
+    const pMin = document.getElementById("cur-preco-min")?.value.trim() || "";
+    const pMax = document.getElementById("cur-preco-max")?.value.trim() || "";
+    const order = document.getElementById("cur-order")?.value || "score";
+
+    if (status) params.set("status", status);
+    if (busca) params.set("busca", busca);
+    if (pMin) params.set("preco_min", pMin);
+    if (pMax) params.set("preco_max", pMax);
+    if (order) params.set("ordenacao", order);
+
+    try {
+      const data = await api(`/api/curadoria/itens?${params.toString()}`);
+      state.curadoriaItens = Array.isArray(data.itens) ? data.itens : [];
+      renderCuradoriaItens();
+    } catch (err) {
+      showStatus("Erro ao carregar itens de curadoria: " + err.message, "error");
+    }
+  }
+
+  function renderCuradoriaItens() {
+    const grid = document.getElementById("curadoria-grid");
+    const countEl = document.getElementById("cur-results-count");
+    if (!grid) return;
+    grid.replaceChildren();
+
+    const list = state.curadoriaItens;
+    if (countEl) {
+      countEl.textContent =
+        list.length === 1
+          ? "Mostrando 1 produto capturado."
+          : `Mostrando ${list.length} produtos capturados.`;
+    }
+
+    if (list.length === 0) {
+      const empty = el("div", "panel-card");
+      empty.appendChild(
+        el(
+          "p",
+          "muted",
+          "Nenhum produto capturado neste filtro ainda. Abra a lista de produtos elegíveis de um cupom no Mercado Livre e use a extensão Chrome (Alt+Shift+S)."
+        )
+      );
+      grid.appendChild(empty);
+      return;
+    }
+
+    list.forEach((it) => {
+      const st = it.status || "capturado";
+      const card = el("article", `cur-card status-${st}`);
+
+      const top = el("div", "cur-card-top");
+      if (it.imagem_url) {
+        const img = document.createElement("img");
+        img.className = "cur-thumb";
+        img.src = it.imagem_url;
+        img.alt = it.titulo || "Produto";
+        img.loading = "lazy";
+        img.referrerPolicy = "no-referrer";
+        top.appendChild(img);
+      } else {
+        top.appendChild(el("div", "cur-thumb-placeholder", "📦"));
+      }
+
+      const info = el("div");
+      const badges = el("div", "cur-card-badges");
+      badges.appendChild(el("span", "status-pill", `${it.cupom_codigo}`));
+      if (it.ia_score !== null && it.ia_score !== undefined) {
+        const sc = Number(it.ia_score);
+        const cls = sc >= 75 ? "high" : sc >= 50 ? "mid" : "low";
+        badges.appendChild(el("span", `cur-score-badge ${cls}`, `IA ${sc}/100`));
+      }
+      badges.appendChild(el("span", "status-pill", CUR_STATUS_LABELS[st] || st));
+      info.appendChild(badges);
+
+      info.appendChild(el("h4", "cur-title", it.titulo || "Sem título"));
+
+      const metaParts = [];
+      if (it.ia_categoria) metaParts.push(it.ia_categoria);
+      if (it.vendedor) metaParts.push(it.vendedor);
+      if (it.avaliacao) {
+        metaParts.push(
+          `⭐ ${Number(it.avaliacao).toFixed(1)}${it.total_avaliacoes ? ` (${it.total_avaliacoes})` : ""}`
+        );
+      }
+      if (it.desconto_pct) metaParts.push(`-${it.desconto_pct}% no anúncio`);
+      if (metaParts.length > 0) {
+        info.appendChild(el("p", "cur-meta", metaParts.join(" • ")));
+      }
+      top.appendChild(info);
+      card.appendChild(top);
+
+      const priceRow = el("div", "cur-price-row");
+      if (it.preco_com_cupom && Number(it.preco_com_cupom) > 0 && it.preco) {
+        priceRow.appendChild(el("span", "cur-price-main", `${formatBRL(it.preco_com_cupom)} c/ cupom`));
+        priceRow.appendChild(el("span", "cur-price-base struck", formatBRL(it.preco)));
+      } else if (it.preco) {
+        priceRow.appendChild(el("span", "cur-price-main", formatBRL(it.preco)));
+      } else {
+        priceRow.appendChild(el("span", "muted", "Preço não detectado"));
+      }
+      if (it.frete_info) {
+        priceRow.appendChild(el("span", "cur-meta", it.frete_info));
+      }
+      card.appendChild(priceRow);
+
+      if (it.ia_motivo) {
+        const cls = st === "rejeitado_ia" ? "cur-ia-reason rejected" : "cur-ia-reason";
+        card.appendChild(el("p", cls, it.ia_motivo));
+      }
+
+      const actions = el("div", "cur-actions");
+      const openLink = el("a", "btn btn-secondary btn-sm", "🔗 Abrir no ML ↗");
+      openLink.href = it.url_produto;
+      openLink.target = "_blank";
+      openLink.rel = "noopener noreferrer";
+      actions.appendChild(openLink);
+
+      if (st !== "cadastrado") {
+        const selBtn = el(
+          "button",
+          "btn btn-secondary btn-sm",
+          st === "selecionado" ? "↺ Tirar seleção" : "⭐ Selecionar"
+        );
+        selBtn.type = "button";
+        selBtn.addEventListener("click", async () => {
+          const next = st === "selecionado" ? "aprovado_ia" : "selecionado";
+          try {
+            await api(`/api/curadoria/itens/${it.id}`, {
+              method: "PATCH",
+              body: { status: next },
+            });
+            await loadCuradoriaResumo();
+            await loadCuradoriaItens();
+          } catch (err) {
+            showStatus(err.message, "error");
+          }
+        });
+        actions.appendChild(selBtn);
+
+        const discBtn = el(
+          "button",
+          "btn btn-ghost btn-sm",
+          st === "descartado" ? "↺ Restaurar" : "✕ Descartar"
+        );
+        discBtn.type = "button";
+        discBtn.addEventListener("click", async () => {
+          const next = st === "descartado" ? "capturado" : "descartado";
+          try {
+            await api(`/api/curadoria/itens/${it.id}`, {
+              method: "PATCH",
+              body: { status: next },
+            });
+            await loadCuradoriaResumo();
+            await loadCuradoriaItens();
+          } catch (err) {
+            showStatus(err.message, "error");
+          }
+        });
+        actions.appendChild(discBtn);
+      } else if (it.produto_cadastrado_id) {
+        const pubBtn = el("button", "btn btn-primary btn-sm", "👁 Ver prévia");
+        pubBtn.type = "button";
+        pubBtn.addEventListener("click", () => {
+          const found = state.produtos.find((p) => p.id === it.produto_cadastrado_id);
+          if (found) {
+            openProductPreview(found);
+          } else {
+            openProductPreview({ id: it.produto_cadastrado_id, nome: it.titulo });
+          }
+        });
+        actions.appendChild(pubBtn);
+      }
+      card.appendChild(actions);
+
+      if (st !== "cadastrado") {
+        const form = el("form", "cur-reg-form");
+        const input = el("input");
+        input.type = "url";
+        input.required = true;
+        input.placeholder = "Cole seu link afiliado (https://meli.la/...)";
+        const submit = el("button", "btn btn-primary btn-sm", "✅ Cadastrar + Cupom");
+        submit.type = "submit";
+        form.appendChild(input);
+        form.appendChild(submit);
+
+        form.addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const link = input.value.trim();
+          if (!link) return;
+          setBusy(submit, true, "Cadastrando...");
+          try {
+            const res = await api(`/api/curadoria/itens/${it.id}/cadastrar`, {
+              method: "POST",
+              body: { link_afiliado: link, vincular_cupom: true },
+            });
+            showStatus(
+              `Produto cadastrado: ${res.nome}${res.cupom_vinculado ? ` (cupom ${res.cupom_vinculado} vinculado!)` : ""}`,
+              "ok"
+            );
+            await loadCuradoriaResumo();
+            await loadCuradoriaItens();
+            await loadProdutos();
+            await loadStatus();
+          } catch (err) {
+            showStatus(err.message, "error");
+          } finally {
+            setBusy(submit, false);
+          }
+        });
+        card.appendChild(form);
+      }
+
+      grid.appendChild(card);
+    });
+  }
+
+  function initCuradoriaEvents() {
+    const refreshBtn = document.getElementById("btn-cur-refresh");
+    if (refreshBtn) {
+      refreshBtn.addEventListener("click", async () => {
+        await loadCuradoriaResumo();
+        await loadCuradoriaItens();
+      });
+    }
+
+    const nichoSel = document.getElementById("cur-nicho");
+    const customWrap = document.getElementById("cur-nicho-custom-wrap");
+    if (nichoSel && customWrap) {
+      nichoSel.addEventListener("change", () => {
+        customWrap.hidden = nichoSel.value !== "custom";
+      });
+    }
+
+    const iaForm = document.getElementById("form-cur-ia");
+    if (iaForm) {
+      iaForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const btn = document.getElementById("btn-cur-run-ia");
+        const nicho = document.getElementById("cur-nicho").value;
+        const nichoCustom = document.getElementById("cur-nicho-custom").value.trim();
+        const minScore = Number(document.getElementById("cur-min-score").value || 65);
+        const reavaliar = document.getElementById("cur-reavaliar").checked;
+
+        if (nicho === "custom" && !nichoCustom) {
+          showStatus("Digite o nome do nicho personalizado.", "error");
+          return;
+        }
+        setBusy(btn, true, "Analisando com Gemini...");
+        showStatus("Enviando produtos capturados em lotes para curadoria com Gemini...", "info");
+        try {
+          const res = await api("/api/curadoria/executar-ia", {
+            method: "POST",
+            body: {
+              cupom_codigo: state.curadoriaCupom === "TODOS" ? null : state.curadoriaCupom,
+              nicho,
+              nicho_custom: nicho === "custom" ? nichoCustom : null,
+              reavaliar_todos: reavaliar,
+              min_score: minScore,
+            },
+          });
+          if (res.avaliados === 0) {
+            showStatus(res.mensagem || "Nenhum item pendente para avaliar.", "info");
+          } else {
+            showStatus(
+              `Curadoria concluída (${res.nicho_label} • ${res.model}): ${res.avaliados} avaliados • ${res.aprovados} aprovados • ${res.rejeitados} rejeitados.`,
+              "ok"
+            );
+          }
+          await loadCuradoriaResumo();
+          if (res.aprovados > 0) {
+            document.getElementById("cur-status").value = "destaques";
+          }
+          await loadCuradoriaItens();
+        } catch (err) {
+          showStatus(err.message, "error");
+        } finally {
+          setBusy(btn, false);
+        }
+      });
+    }
+
+    let searchTimer = null;
+    const searchEl = document.getElementById("cur-search");
+    if (searchEl) {
+      searchEl.addEventListener("input", () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(loadCuradoriaItens, 220);
+      });
+    }
+
+    ["cur-status", "cur-preco-min", "cur-preco-max", "cur-order"].forEach((id) => {
+      const node = document.getElementById(id);
+      if (node) node.addEventListener("change", loadCuradoriaItens);
+    });
+
+    const cleanRejBtn = document.getElementById("btn-cur-clean-rejected");
+    if (cleanRejBtn) {
+      cleanRejBtn.addEventListener("click", async () => {
+        if (state.curadoriaCupom === "TODOS") return;
+        const ok = await confirmAction(
+          "Limpar rejeitados/descartados?",
+          `Remover todos os itens rejeitados ou descartados do cupom ${state.curadoriaCupom}?`,
+          "Limpar"
+        );
+        if (!ok) return;
+        try {
+          const res = await api(
+            `/api/curadoria/cupons/${encodeURIComponent(state.curadoriaCupom)}?apenas_rejeitados=true`,
+            { method: "DELETE" }
+          );
+          showStatus(`${res.removidos} item(ns) removido(s) de ${res.cupom_codigo}.`, "ok");
+          await loadCuradoriaResumo();
+          await loadCuradoriaItens();
+        } catch (err) {
+          showStatus(err.message, "error");
+        }
+      });
+    }
+
+    const cleanAllBtn = document.getElementById("btn-cur-clean-all");
+    if (cleanAllBtn) {
+      cleanAllBtn.addEventListener("click", async () => {
+        if (state.curadoriaCupom === "TODOS") return;
+        const ok = await confirmAction(
+          "Limpar todos os itens do cupom?",
+          `Isso apaga TODOS os produtos capturados em ${state.curadoriaCupom} (não afeta produtos já cadastrados no comparador).`,
+          "Apagar lista"
+        );
+        if (!ok) return;
+        try {
+          const res = await api(
+            `/api/curadoria/cupons/${encodeURIComponent(state.curadoriaCupom)}`,
+            { method: "DELETE" }
+          );
+          showStatus(`${res.removidos} item(ns) removido(s) de ${res.cupom_codigo}.`, "ok");
+          state.curadoriaCupom = "TODOS";
+          await loadCuradoriaResumo();
+          await loadCuradoriaItens();
+        } catch (err) {
+          showStatus(err.message, "error");
+        }
+      });
+    }
+  }
+
   function init() {
     initDialogBehavior();
     initTabs();
     initEvents();
+    initCuradoriaEvents();
     loadStatus();
     loadProdutos();
     loadCalendario(todayLocalISO());
