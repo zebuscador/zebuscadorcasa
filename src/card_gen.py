@@ -932,7 +932,7 @@ def generate_coupon_card(
         draw,
         brand_x + bw + 14 * s,
         header_y - 1 * s,
-        "CUPOM ATIVO",
+        "CUPOM EXCLUSIVO",
         f_pill_sm,
         PALETTE["ambar"],
         "#FFFFFF",

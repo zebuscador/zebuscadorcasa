@@ -12,6 +12,8 @@
     curadoriaResumos: [],
     curadoriaItens: [],
     currentPreviewSlug: null,
+    currentPreviewCouponCode: null,
+    currentShareCouponCode: null,
     currentShopeeTargetSlug: null,
     sharePublishFn: null,
     lastCopyMsg: "",
@@ -59,12 +61,15 @@
     return data;
   }
 
-  function legacyCopy(text) {
+  function legacyCopy(text, hostEl = null) {
     const prev = document.activeElement;
+    const container =
+      (hostEl && typeof hostEl.closest === "function" && hostEl.closest("dialog")) ||
+      document.body;
     const field = Object.assign(document.createElement("textarea"), { value: text });
     field.setAttribute("readonly", "");
     field.style.cssText = "position:fixed;inset-block-start:0;opacity:0";
-    document.body.append(field);
+    container.append(field);
     field.select();
     try {
       return document.execCommand("copy");
@@ -72,6 +77,13 @@
       field.remove();
       prev?.focus({ preventScroll: true });
     }
+  }
+
+  function extractCouponCodeFromText(text) {
+    const raw = String(text || "");
+    const matches = Array.from(raw.matchAll(/\*?Cupom(?:\s+exclusivo)?:\*?\s*`([A-Z0-9_-]{3,40})`/gi));
+    const unique = Array.from(new Set(matches.map((m) => m[1].toUpperCase())));
+    return unique.length === 1 ? unique[0] : "";
   }
 
   const copyTimers = new WeakMap();
@@ -83,7 +95,7 @@
       await navigator.clipboard.writeText(clean);
       ok = true;
     } catch {
-      ok = legacyCopy(clean);
+      ok = legacyCopy(clean, button);
     }
     const tip = button.nextElementSibling;
     clearTimeout(copyTimers.get(button));
@@ -427,7 +439,8 @@
                 await api(`/api/cupons/${sc.id}/publicar-telegram`, { method: "POST" });
                 showStatus(`Cupom ${sc.codigo} publicado no Telegram!`, "ok");
               },
-              data.card_url ? { url: `${data.card_url}&t=${Date.now()}`, filename: `cupom-${sc.codigo}.png` } : null
+              data.card_url ? { url: `${data.card_url}&t=${Date.now()}`, filename: `cupom-${sc.codigo}.png` } : null,
+              sc.codigo
             );
           } catch (err) {
             showStatus(err.message, "error");
@@ -454,10 +467,16 @@
         btnOpenCamp.addEventListener("click", async () => {
           try {
             const data = await api(`/api/campanhas/${sm.id}/textos`);
-            openTextShare(sm.titulo, data.whatsapp, async () => {
-              await api(`/api/campanhas/${sm.id}/publicar-telegram`, { method: "POST" });
-              showStatus(`Campanha "${sm.titulo}" publicada no Telegram!`, "ok");
-            });
+            openTextShare(
+              sm.titulo,
+              data.whatsapp,
+              async () => {
+                await api(`/api/campanhas/${sm.id}/publicar-telegram`, { method: "POST" });
+                showStatus(`Campanha "${sm.titulo}" publicada no Telegram!`, "ok");
+              },
+              null,
+              sm.cupom || null
+            );
           } catch (err) {
             showStatus(err.message, "error");
           }
@@ -739,15 +758,45 @@
     document.getElementById("dialog-edit-product").showModal();
   }
 
+  function syncCouponCopyButton(btnId, code) {
+    const codeBtn = document.getElementById(btnId);
+    if (!codeBtn) return;
+    const clean = String(code || "").trim().toUpperCase();
+    if (clean) {
+      codeBtn.textContent = `🔑 Copiar código (${clean})`;
+      codeBtn.hidden = false;
+    } else {
+      codeBtn.textContent = "🔑 Copiar só o código";
+      codeBtn.hidden = true;
+    }
+  }
+
   async function openProductPreview(p) {
     state.currentPreviewSlug = p.id;
-    document.getElementById("dlg-preview-title").textContent = p.nome;
+    const fullProd =
+      (Array.isArray(p.ofertas) && p) ||
+      state.produtos.find((x) => x.id === p.id) ||
+      p;
+    const foundCode = (Array.isArray(fullProd.ofertas) ? fullProd.ofertas : [])
+      .map((of) => (of.cupom_info && of.cupom_info.codigo) || of.cupom || "")
+      .find((c) => Boolean(String(c || "").trim())) || "";
+    state.currentPreviewCouponCode = String(foundCode).trim().toUpperCase() || null;
+    syncCouponCopyButton("btn-copy-preview-code", state.currentPreviewCouponCode);
+    document.getElementById("dlg-preview-title").textContent = fullProd.nome || p.nome;
     document.getElementById("preview-wa-text").value = "Carregando...";
     document.getElementById("preview-card-img").src = `/api/produtos/${encodeURIComponent(p.id)}/card/telegram?refresh=1&t=${Date.now()}`;
     document.getElementById("dialog-preview").showModal();
     try {
       const data = await api(`/api/produtos/${encodeURIComponent(p.id)}/textos`);
-      document.getElementById("preview-wa-text").value = data.whatsapp || "";
+      const waText = data.whatsapp || "";
+      document.getElementById("preview-wa-text").value = waText;
+      if (!state.currentPreviewCouponCode) {
+        const extracted = extractCouponCodeFromText(waText);
+        if (extracted) {
+          state.currentPreviewCouponCode = extracted;
+          syncCouponCopyButton("btn-copy-preview-code", extracted);
+        }
+      }
     } catch (err) {
       document.getElementById("preview-wa-text").value = "Erro: " + err.message;
     }
@@ -913,7 +962,8 @@
               await api(`/api/cupons/${cp.id}/publicar-telegram`, { method: "POST" });
               showStatus(`Cupom ${cp.codigo} publicado no Telegram!`, "ok");
             },
-            data.card_url ? { url: `${data.card_url}&t=${Date.now()}`, filename: `cupom-${cp.codigo}.png` } : null
+            data.card_url ? { url: `${data.card_url}&t=${Date.now()}`, filename: `cupom-${cp.codigo}.png` } : null,
+            cp.codigo
           );
         } catch (err) {
           showStatus(err.message, "error");
@@ -1005,10 +1055,16 @@
       btnShare.addEventListener("click", async () => {
         try {
           const data = await api(`/api/campanhas/${c.id}/textos`);
-          openTextShare(c.titulo, data.whatsapp, async () => {
-            await api(`/api/campanhas/${c.id}/publicar-telegram`, { method: "POST" });
-            showStatus(`Campanha "${c.titulo}" publicada no Telegram!`, "ok");
-          });
+          openTextShare(
+            c.titulo,
+            data.whatsapp,
+            async () => {
+              await api(`/api/campanhas/${c.id}/publicar-telegram`, { method: "POST" });
+              showStatus(`Campanha "${c.titulo}" publicada no Telegram!`, "ok");
+            },
+            null,
+            c.cupom || null
+          );
         } catch (err) {
           showStatus(err.message, "error");
         }
@@ -1183,9 +1239,14 @@
   }
 
   // Generic share modal
-  function openTextShare(title, waText, onPublishTelegram, cardInfo = null) {
+  function openTextShare(title, waText, onPublishTelegram, cardInfo = null, couponCode = null) {
     document.getElementById("dlg-share-title").textContent = title;
     document.getElementById("share-wa-text").value = waText || "";
+    const resolvedCode =
+      String(couponCode || "").trim().toUpperCase() ||
+      extractCouponCodeFromText(waText);
+    state.currentShareCouponCode = resolvedCode || null;
+    syncCouponCopyButton("btn-copy-share-code", state.currentShareCouponCode);
     const wrap = document.getElementById("share-card-wrap");
     const img = document.getElementById("share-card-img");
     const dl = document.getElementById("share-card-download");
@@ -1318,6 +1379,12 @@
       copyText(e.currentTarget, document.getElementById("preview-wa-text").value);
     });
 
+    document.getElementById("btn-copy-preview-code").addEventListener("click", (e) => {
+      if (state.currentPreviewCouponCode) {
+        copyText(e.currentTarget, state.currentPreviewCouponCode);
+      }
+    });
+
     document.getElementById("btn-pub-preview-tg").addEventListener("click", async (e) => {
       const slug = state.currentPreviewSlug;
       if (!slug) return;
@@ -1340,6 +1407,12 @@
 
     document.getElementById("btn-copy-share-wa").addEventListener("click", (e) => {
       copyText(e.currentTarget, document.getElementById("share-wa-text").value);
+    });
+
+    document.getElementById("btn-copy-share-code").addEventListener("click", (e) => {
+      if (state.currentShareCouponCode) {
+        copyText(e.currentTarget, state.currentShareCouponCode);
+      }
     });
 
     document.getElementById("btn-pub-share-tg").addEventListener("click", async (e) => {

@@ -12,7 +12,7 @@ import requests
 
 from src.card_gen import generate_cards_for_product
 from src.config import BRAND_HANDLE, DB_PATH, OUTPUT_DIR, load_env
-from src.content_gen import format_brl, generate_content_for_product
+from src.content_gen import applied_coupon_list_link, format_brl, generate_content_for_product
 from src.db import listar_comparativos, registrar_publicacao
 
 PHOTO_CAPTION_LIMIT = 1024
@@ -57,6 +57,23 @@ def _build_inline_keyboard(comp: dict[str, Any]) -> dict[str, Any] | None:
 
     if secondary_row:
         rows.append(secondary_row)
+
+    coupon_buttons: list[tuple[str, str]] = []
+    seen_coupon_links: set[str] = set()
+    for oferta in ofertas:
+        cup_link = applied_coupon_list_link(oferta)
+        ci = oferta.get("cupom_info")
+        if cup_link and isinstance(ci, dict) and cup_link not in seen_coupon_links:
+            seen_coupon_links.add(cup_link)
+            coupon_buttons.append((str(ci.get("codigo") or "").strip(), cup_link))
+
+    for cod, cup_link in coupon_buttons:
+        btn_label = (
+            "🎟 Ver outros produtos deste cupom"
+            if len(coupon_buttons) == 1 or not cod
+            else f"🎟 Outros produtos ({cod})"
+        )
+        rows.append([{"text": btn_label, "url": cup_link}])
 
     return {"inline_keyboard": rows} if rows else None
 

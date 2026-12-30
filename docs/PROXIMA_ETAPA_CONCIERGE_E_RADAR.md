@@ -172,8 +172,10 @@ Embora tecnicamente possível (via Playwright/CDP ou RPA simulando cursor e cliq
 
 ## 5. Ordem Sugerida de Implementação na Próxima Etapa
 
-1. **Ativar Shopee Open API** no `.env` (`SHOPEE_APP_ID`, `SHOPEE_APP_SECRET`) e validar buscas + geração automática de shortlinks com `check-shopee`.
-2. **Estender o SQLite (`db.py`)** com as tabelas `pedidos_inscritos` (status, urgência `agora`/`esperar`, `chat_id` do inscrito, limite diário) e `historico_radar` (modelo normalizado, loja, preço, data, origem).
-3. **Implementar modo inscrito no bot (`telegram_bot.py`)**: deep link `?start=pedir`, busca instantânea (SQLite + cupons + Shopee API), trava anti-spam e fila VIP agrupada no chat Admin + alertas de queda no `price_updater.py`.
-4. **Criar módulo de Radar Diário (`radar.py`)**: integração OAuth gratuita da API oficial do Mercado Livre (`/trends` e `/highlights`) + Shopee `productOfferV2` + normalizador Marca/Modelo + boletim Top 5 diário no Telegram Admin.
+> **Atualização estratégica (30/12/2026):** o item 1 (**Shopee Open API**) já está **concluído e ativo**. Além disso, a análise mercadológica registrada em [ESTRATEGIA_VENDAS_E_MERCADO.md](ESTRATEGIA_VENDAS_E_MERCADO.md) recomenda **inverter a ordem dos pipelines**: implementar primeiro o **Pipeline 2 — Radar Diário de Mais Vendidos** (que já acumula histórico real de preços dos Top 100 modelos em background mesmo com audiência inicial) e deixar o **Pipeline 1 — Bot Concierge** para depois, quando o volume orgânico de pedidos justificar infraestrutura 24/7 (enquanto isso, testar demanda via enquete/caixinha semanal *"Zé, procura pra mim!"*).
+
+1. ~~**Ativar Shopee Open API** no `.env` (`SHOPEE_APP_ID`, `SHOPEE_APP_SECRET`) e validar buscas + geração automática de shortlinks com `check-shopee`.~~ *(Concluído.)*
+2. **Estender o SQLite (`db.py`)** com `historico_radar` (prioridade) e, posteriormente, `pedidos_inscritos` (status, urgência `agora`/`esperar`, `chat_id` do inscrito, limite diário).
+3. **Criar módulo de Radar Diário (`radar.py`) — prioridade:** integração OAuth gratuita da API oficial do Mercado Livre (`/trends` e `/highlights`) + Shopee `productOfferV2` + normalizador Marca/Modelo + boletim Top 5 diário no Telegram Admin.
+4. **Implementar modo inscrito no bot (`telegram_bot.py`) — após tração:** deep link `?start=pedir`, busca instantânea (SQLite + cupons + Shopee API), trava anti-spam e fila VIP agrupada no chat Admin + alertas de queda no `price_updater.py`.
 5. **Hospedagem 24/7 custo R$ 0** (quando o volume de pedidos de inscritos justificar manter o bot online fora do horário do PC local).

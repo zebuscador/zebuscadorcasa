@@ -235,9 +235,9 @@ def _format_coupons_digest(
     cupons: list[dict[str, Any]], filtro_loja: str | None = None
 ) -> str:
     titulo = (
-        f"🎟 <b>Cupons ativos — {html.escape(filtro_loja)}</b>"
+        f"🎟 <b>Cupons Exclusivos — {html.escape(filtro_loja)}</b>"
         if filtro_loja
-        else "🎟 <b>Cupons ativos de hoje</b>"
+        else "🎟 <b>Cupons Exclusivos Zé Buscador</b>"
     )
     lines = ["#publi", titulo, ""]
 
@@ -267,7 +267,7 @@ def _format_coupons_digest(
         lines.append("")
 
     lines.append(
-        "💡 Copie o código acima e cole na área de cupons do carrinho antes de finalizar para garantir o desconto!"
+        "💡 Toque no código acima para copiar e cole na área de cupons do carrinho antes de finalizar para garantir o desconto!"
     )
     lines.append(
         f"<i>{html.escape(BRAND_NAME)} ({html.escape(BRAND_HANDLE)}) • "
@@ -286,10 +286,10 @@ def _format_single_coupon_post(
         if cupom.get("desconto_texto")
         else ""
     )
-    lines = ["#publi", f"🎟 <b>Cupom {mkt}</b>{desc}"]
+    lines = ["#publi", f"🎟 <b>Cupom Exclusivo {mkt}</b>{desc}"]
     if cupom.get("titulo"):
         lines.append(f"🏷 <b>{html.escape(str(cupom['titulo']))}</b>")
-    lines.append(f"🔑 Cupom: <code>{cod}</code>")
+    lines.append(f"🔑 Cupom exclusivo: <code>{cod}</code>")
 
     regras: list[str] = []
     if cupom.get("compra_minima"):
@@ -305,7 +305,7 @@ def _format_single_coupon_post(
         lines.append("📌 Aplicável na lista de produtos elegíveis.")
 
     lines.append(
-        "💡 Copie o código acima e cole na área de cupons do carrinho antes de finalizar para garantir o desconto!"
+        "💡 Toque no código acima para copiar e cole na área de cupons do carrinho antes de finalizar para garantir o desconto!"
     )
 
     keyboard: dict[str, Any] | None = None
@@ -1724,7 +1724,21 @@ def _send_product_preview(
             "💡 <i>Responda (Reply) a esta mensagem com outro link para adicionar mais lojas.</i>"
         ),
     )
-    res_photo = client.send_photo(admin_chat_id, card_path, caption, reply_markup=keyboard)
+    if _visible_html_length(caption) <= PHOTO_CAPTION_LIMIT:
+        res_photo = client.send_photo(admin_chat_id, card_path, caption, reply_markup=keyboard)
+    else:
+        res_card = client.send_photo(
+            admin_chat_id,
+            card_path,
+            f"🏠 <b>{html.escape(comp['nome'])}</b>",
+        )
+        _record_preview_message((res_card.get("result") or {}).get("message_id"), produto_id, db_path)
+        res_photo = client.send_text(
+            admin_chat_id,
+            caption,
+            reply_markup=keyboard,
+            disable_preview=True,
+        )
     _record_preview_message((res_hdr.get("result") or {}).get("message_id"), produto_id, db_path)
     _record_preview_message((res_photo.get("result") or {}).get("message_id"), produto_id, db_path)
 

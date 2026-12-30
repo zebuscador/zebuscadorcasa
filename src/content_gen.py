@@ -37,6 +37,22 @@ def _applied_coupon(oferta: dict[str, Any]) -> dict[str, Any] | None:
     return ci
 
 
+def applied_coupon_list_link(oferta: dict[str, Any]) -> str | None:
+    """Retorna o link afiliado validado da lista de produtos elegíveis do cupom aplicado."""
+    ci = _applied_coupon(oferta)
+    if not ci:
+        return None
+    cup_link = str(ci.get("link") or "").strip()
+    if not cup_link or not cup_link.startswith(("http://", "https://")):
+        return None
+    if cup_link == str(oferta.get("link_afiliado") or "").strip():
+        return None
+    ok, _ = classify_affiliate_link(
+        cup_link, ci.get("marketplace") or oferta.get("marketplace")
+    )
+    return cup_link if ok else None
+
+
 def _format_coupon_rules_short(ci: dict[str, Any]) -> str:
     """Resumo curto de compra mínima, teto e validade de um cupom."""
     parts: list[str] = []
@@ -119,9 +135,9 @@ def _build_telegram_html(comp: dict[str, Any], site_url: str) -> str:
             )
             rules_c = _format_coupon_rules_short(ci_best)
             rules_suffix = f" ({html.escape(rules_c)})" if rules_c else ""
-            lines.append(f"🎟 Cupom: <code>{cod}</code>{desc_c}{rules_suffix}")
+            lines.append(f"🎟 Cupom exclusivo: <code>{cod}</code>{desc_c}{rules_suffix}")
         elif melhor.get("cupom"):
-            lines.append(f"🎟 Cupom: <code>{html.escape(melhor['cupom'])}</code>")
+            lines.append(f"🎟 Cupom exclusivo: <code>{html.escape(melhor['cupom'])}</code>")
 
         if comp.get("eh_menor_historico"):
             lines.append("📉 <b>Menor preço do nosso histórico!</b>")
@@ -154,11 +170,18 @@ def _build_telegram_html(comp: dict[str, Any], site_url: str) -> str:
                 lines.append(html.escape(nota))
             prep = "no" if oferta["marketplace"] == "Mercado Livre" else "na"
             lines.append(f'🔗 <a href="{link}">Ver oferta {prep} {mkt}</a>')
+            cup_list_link = applied_coupon_list_link(oferta)
+            if cup_list_link and ci_of:
+                cup_href = html.escape(cup_list_link, quote=True)
+                cod_esc = html.escape(str(ci_of["codigo"]))
+                lines.append(
+                    f'🎟 <a href="{cup_href}">Ver outros produtos deste cupom ({cod_esc})</a>'
+                )
             lines.append("")
 
     if any_applied_coupon:
         lines.append(
-            "💡 Copie o código acima e cole na área de cupons do carrinho antes de finalizar para garantir o desconto!"
+            "💡 Toque no código acima para copiar e cole na área de cupons do carrinho antes de finalizar para garantir o desconto!"
         )
 
     lines.append(
@@ -206,13 +229,13 @@ def _build_whatsapp_text(comp: dict[str, Any], site_url: str) -> str:
             rules_c = _format_coupon_rules_short(ci_best)
             desc_c = f" ({ci_best['desconto_texto']})" if ci_best.get("desconto_texto") else ""
             rules_txt = f" — {rules_c}" if rules_c else ""
-            lines.append(f"🎟 *Cupom:* `{ci_best['codigo']}`{desc_c}{rules_txt}")
+            lines.append(f"🎟 *Cupom exclusivo:* `{ci_best['codigo']}`{desc_c}{rules_txt}")
         else:
             lines.append(
                 f"✅ *Menor preço hoje:* {format_brl(eff_best)} {prep_best} *{melhor['marketplace']}*"
             )
             if melhor.get("cupom"):
-                lines.append(f"🎟 *Cupom:* `{melhor['cupom']}`")
+                lines.append(f"🎟 *Cupom exclusivo:* `{melhor['cupom']}`")
         if comp.get("eh_menor_historico"):
             lines.append("📉 *Menor preço do nosso histórico!*")
         lines.append("")
@@ -233,6 +256,12 @@ def _build_whatsapp_text(comp: dict[str, Any], site_url: str) -> str:
             lines.append(
                 f"{selo}*{oferta['marketplace']}:* {format_brl(eff_p)}{note_txt}\n👉 {oferta['link_afiliado']}"
             )
+            cup_list_link = applied_coupon_list_link(oferta)
+            if cup_list_link and ci_of:
+                desc_hint = f" ({ci_of['desconto_texto']})" if ci_of.get("desconto_texto") else ""
+                lines.append(
+                    f"🎟 _Ver outros produtos deste cupom `{ci_of['codigo']}`{desc_hint}:_ {cup_list_link}"
+                )
         lines.append("")
 
     if any_applied_coupon:
@@ -287,7 +316,7 @@ def _build_social_caption(comp: dict[str, Any]) -> str:
             obs_parts.append(f"de {format_brl(oferta['preco'])} c/ cupom {ci_of['codigo']}")
             rules_c = _format_coupon_rules_short(ci_of)
             coupon_lines.append(
-                f"🎟 Cupom {oferta['marketplace']}: {ci_of['codigo']}"
+                f"🎟 Cupom Exclusivo {oferta['marketplace']}: {ci_of['codigo']}"
                 + (f" ({ci_of['desconto_texto']})" if ci_of.get("desconto_texto") else "")
                 + (f" • {rules_c}" if rules_c else "")
             )
@@ -413,10 +442,10 @@ def build_whatsapp_single_coupon_text(cupom: dict[str, Any]) -> str:
     mkt = str(cupom.get("marketplace") or "Loja")
     cod = str(cupom["codigo"])
     desc = f" — *{cupom['desconto_texto']}*" if cupom.get("desconto_texto") else ""
-    lines = ["#publi", f"🎟 *Cupom {mkt}*{desc}"]
+    lines = ["#publi", f"🎟 *Cupom Exclusivo {mkt}*{desc}"]
     if cupom.get("titulo"):
         lines.append(f"🏷 *{cupom['titulo']}*")
-    lines.append(f"🔑 *Cupom:* `{cod}`")
+    lines.append(f"🔑 *Cupom exclusivo:* `{cod}`")
 
     rules = _format_coupon_rules_short(cupom)
     if rules:
@@ -446,9 +475,9 @@ def build_whatsapp_coupons_digest(
 ) -> str:
     """Retorna resumo de cupons ativos formatado para WhatsApp."""
     titulo = (
-        f"🎟 *Cupons ativos — {filtro_loja}*"
+        f"🎟 *Cupons Exclusivos — {filtro_loja}*"
         if filtro_loja
-        else "🎟 *Cupons ativos de hoje*"
+        else "🎟 *Cupons Exclusivos Zé Buscador*"
     )
     lines = ["#publi", titulo, ""]
 
@@ -489,7 +518,7 @@ def build_whatsapp_campaign_text(camp: dict[str, Any]) -> str:
     if camp.get("descricao"):
         lines.append(str(camp["descricao"]))
     if camp.get("cupom"):
-        lines.append(f"🎟 *Cupom:* `{camp['cupom']}`")
+        lines.append(f"🎟 *Cupom exclusivo:* `{camp['cupom']}`")
     if camp.get("validade"):
         lines.append(f"⏳ Válido até: {camp['validade']}")
     link = str(camp.get("link_afiliado") or "").strip()

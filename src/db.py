@@ -371,6 +371,7 @@ def listar_comparativos(
 ) -> list[dict[str, Any]]:
     """Retorna produtos com ofertas ordenadas pelo menor preço efetivo e métricas históricas."""
     from src.coupon_parser import calculate_coupon_discount
+    from src.link_extractor import classify_affiliate_link
 
     today_iso = (ref_date or date.today()).isoformat()
     with get_connection(db_path) as conn:
@@ -432,6 +433,12 @@ def listar_comparativos(
                         if not cup_row.get("ativo") or is_expired:
                             o["cupom"] = None
                         else:
+                            raw_cup_link = str(cup_row.get("link") or "").strip()
+                            ok_cup_link, _ = classify_affiliate_link(
+                                raw_cup_link,
+                                cup_row.get("marketplace") or o.get("marketplace"),
+                            )
+                            valid_cup_link = raw_cup_link if (raw_cup_link and ok_cup_link) else None
                             calc = calculate_coupon_discount(base_price, cup_row)
                             o["cupom"] = raw_cupom
                             o["cupom_info"] = {
@@ -444,6 +451,7 @@ def listar_comparativos(
                                 "desconto_maximo": cup_row.get("desconto_maximo"),
                                 "validade": cup_row.get("validade"),
                                 "expira_em": cup_row.get("expira_em"),
+                                "link": valid_cup_link,
                                 "aplicavel": bool(calc["aplicavel"]),
                                 "desconto_reais": float(calc["desconto_reais"]),
                                 "preco_com_cupom": float(calc["preco_com_cupom"]),

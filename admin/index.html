@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Zé Buscador Casa — Painel Web Local</title>
   <link rel="icon" type="image/png" href="/assets/favicon.png">
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=20261228">
 </head>
 <body>
   <header class="topbar">
@@ -437,6 +437,8 @@
         <div class="copy-row">
           <button type="button" class="btn btn-green" id="btn-copy-preview-wa">📋 Copiar p/ WhatsApp</button>
           <span class="copy-tip" role="status"></span>
+          <button type="button" class="btn btn-secondary" id="btn-copy-preview-code" hidden>🔑 Copiar só o código</button>
+          <span class="copy-tip" role="status"></span>
         </div>
         <div class="form-actions">
           <button type="button" class="btn btn-primary" id="btn-pub-preview-tg">🚀 Publicar no Telegram</button>
@@ -463,6 +465,8 @@
     <div class="copy-row">
       <button type="button" class="btn btn-green" id="btn-copy-share-wa">📋 Copiar p/ WhatsApp</button>
       <span class="copy-tip" role="status"></span>
+      <button type="button" class="btn btn-secondary" id="btn-copy-share-code" hidden>🔑 Copiar só o código</button>
+      <span class="copy-tip" role="status"></span>
     </div>
     <div class="form-actions">
       <button type="button" class="btn btn-ghost" data-close-dialog="dialog-text-share">Fechar</button>
@@ -480,6 +484,6 @@
     </form>
   </dialog>
 
-  <script src="/static/app.js" defer></script>
+  <script src="/static/app.js?v=20261228" defer></script>
 </body>
 </html>
