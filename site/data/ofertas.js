@@ -1,5 +1,5 @@
 window.__OFERTAS_DATA__ = {
-  "gerado_em": "2026-12-30T23:02:05+00:00",
+  "gerado_em": "2026-12-30T23:07:46+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -6267,6 +6267,32 @@ window.__OFERTAS_DATA__ = {
     }
   ],
   "campanhas": [
+    {
+      "id": 8,
+      "marketplace": "Mercado Livre",
+      "titulo": "GARNIER",
+      "desconto_texto": "15% OFF - EXCLUSIVO",
+      "descricao": "Cupom 15% OFF Produtos GARNIER",
+      "cupom": "MELIGARNIER",
+      "link_afiliado": "https://meli.la/2SpTkgL",
+      "validade": "31/12",
+      "ativo": 1,
+      "criado_em": "2026-12-30T23:07:35+00:00",
+      "atualizado_em": "2026-12-30T23:07:35+00:00"
+    },
+    {
+      "id": 7,
+      "marketplace": "Mercado Livre",
+      "titulo": "LOREAL",
+      "desconto_texto": "15% OFF - EXCLUSIVO",
+      "descricao": "Cupom 15% OFF Produtos LOREAL",
+      "cupom": "MELILOREAL",
+      "link_afiliado": "https://meli.la/2CtXjMn",
+      "validade": "31/12",
+      "ativo": 1,
+      "criado_em": "2026-12-30T23:05:20+00:00",
+      "atualizado_em": "2026-12-30T23:05:55+00:00"
+    },
     {
       "id": 5,
       "marketplace": "Mercado Livre",
