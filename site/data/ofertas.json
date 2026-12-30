@@ -1,5 +1,5 @@
 {
-  "gerado_em": "2026-12-30T22:49:51+00:00",
+  "gerado_em": "2026-12-30T23:02:05+00:00",
   "marca": {
     "nome": "Zé Buscador Casa",
     "handle": "@zebuscadorcasa",
@@ -6267,6 +6267,32 @@
     }
   ],
   "campanhas": [
+    {
+      "id": 5,
+      "marketplace": "Mercado Livre",
+      "titulo": "MAYBELLINE",
+      "desconto_texto": "15% OFF - EXCLUSIVO",
+      "descricao": "Cupom 15% OFF Produtos MAYBELLINE",
+      "cupom": "MELIMAYBELLINE",
+      "link_afiliado": "https://meli.la/2UN6Urf",
+      "validade": "31/12",
+      "ativo": 1,
+      "criado_em": "2026-12-30T22:58:28+00:00",
+      "atualizado_em": "2026-12-30T23:01:45+00:00"
+    },
+    {
+      "id": 6,
+      "marketplace": "Mercado Livre",
+      "titulo": "ELSEVE",
+      "desconto_texto": "ELSEVE 15% OFF - EXCLUSIVO",
+      "descricao": "Cupom 15% OFF Produtos ELSEVE",
+      "cupom": "MELIELSEVE",
+      "link_afiliado": "https://meli.la/22aM2ij",
+      "validade": "31/12",
+      "ativo": 1,
+      "criado_em": "2026-12-30T23:01:15+00:00",
+      "atualizado_em": "2026-12-30T23:01:15+00:00"
+    },
     {
       "id": 4,
       "marketplace": "Mercado Livre",
